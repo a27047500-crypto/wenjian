@@ -1,0 +1,685 @@
+@import url("./editor-pagination-v2.css?v=20260730-31");
+
+/* 20260924-table-integrity-v1: an inactive formatter must not cover table cells. */
+#rt-toolbar.opacity-0:not(.v32-comment-toolbar-active),
+#rt-toolbar.opacity-0:not(.v32-comment-toolbar-active) * {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+/* A STEP is a business heading, not a repeating page header. */
+.sipoc-step.pagination-step-heading-hidden > .sipoc-header {
+    display: none !important;
+}
+
+:root {
+    --pagination-page-width: 210mm;
+    --pagination-page-height: 297mm;
+    --pagination-page-padding-top: 10mm;
+    --pagination-page-padding-bottom: 15mm;
+    --pagination-page-padding-x: 20mm;
+    --pagination-cover-padding-y: 25mm;
+    --pagination-cover-padding-x: 20mm;
+    --pagination-landscape-width: 297mm;
+    --pagination-landscape-height: 210mm;
+    --pagination-landscape-padding-y: 15mm;
+    --pagination-landscape-padding-x: 20mm;
+}
+
+html.v32-document-loading #document-wrapper {
+    visibility: hidden;
+}
+
+body.v32-table-selecting,
+body.v32-table-selecting * {
+    user-select: none !important;
+}
+
+body.pagination-v32-ready
+    .office-file-group
+    > .office-file-primary {
+    border-color: #d3494e !important;
+    color: #ffffff !important;
+    background: #d3494e !important;
+}
+
+body.pagination-v32-ready
+    .office-file-group
+    > .office-file-primary:hover,
+body.pagination-v32-ready
+    .office-file-group
+    > .office-file-primary:focus-visible {
+    border-color: #bd343a !important;
+    color: #ffffff !important;
+    background: #bd343a !important;
+}
+
+#v32-orientation-tools .top-ribbon-btn.active {
+    color: #ffffff;
+    border-color: #2563eb;
+    background: #2563eb;
+}
+
+#rt-toolbar.v32-comment-toolbar-active {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    transition: none !important;
+}
+
+body.pagination-v32-ready .a4-page {
+    width: var(--pagination-page-width) !important;
+    height: var(--pagination-page-height) !important;
+    min-height: var(--pagination-page-height) !important;
+    max-height: var(--pagination-page-height) !important;
+    padding: var(--pagination-page-padding-top)
+        var(--pagination-page-padding-x)
+        var(--pagination-page-padding-bottom) !important;
+    box-sizing: border-box !important;
+    overflow: hidden;
+}
+
+body.pagination-v32-ready .a4-page-landscape {
+    width: var(--pagination-landscape-width) !important;
+    height: var(--pagination-landscape-height) !important;
+    min-height: var(--pagination-landscape-height) !important;
+    max-height: var(--pagination-landscape-height) !important;
+    padding: var(--pagination-landscape-padding-y)
+        var(--pagination-landscape-padding-x) !important;
+    box-sizing: border-box !important;
+    overflow: hidden;
+}
+
+body.pagination-v32-ready #page-cover {
+    padding: var(--pagination-cover-padding-y)
+        var(--pagination-cover-padding-x) !important;
+}
+
+body.pagination-v32-ready #document-wrapper table.print-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    box-sizing: border-box !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    table.print-table
+    > :is(thead, tbody, tfoot)
+    > tr
+    > :is(th, td) {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(.para-block, .rich-block)
+    :is(.rich-text-content, [contenteditable="true"])
+    table:not(.print-table) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    box-sizing: border-box !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(.para-block, .rich-block)
+    :is(.rich-text-content, [contenteditable="true"])
+    table:not(.print-table)
+    :is(th, td) {
+    min-width: 0 !important;
+    overflow-wrap: anywhere !important;
+    word-break: normal !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(#toc-container, .toc-box) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(#toc-container, .toc-box)
+    .toc-item {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(#toc-container, .toc-box)
+    .toc-item
+    > span:first-child {
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    .no-print:not(.comment-badge):not(.pagination-continuation-label):not([data-flowchart-runtime-control]):not(.upload-click-overlay):not(.flowchart-upload-btn) {
+    display: none !important;
+}
+
+body.editor-flowchart-readonly
+    #document-wrapper
+    :is(.upload-click-overlay, .flowchart-upload-btn) {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+@media screen {
+    /* Gallery management overlays belong to the editor. Keep them out of
+       page measurement and leave individual image sizing to the image toolbar. */
+    body.pagination-v32-ready #document-wrapper[data-editor-can-modify]
+        .image-gallery:not(:has([data-flowchart-slot-id]))
+        :is(.image-gallery-header, .gallery-zone-resize, .slot-actions).no-print:not([hidden]) {
+        display: flex !important;
+    }
+    #document-wrapper[data-editor-can-modify] .image-gallery:not(:has([data-flowchart-slot-id])) > .image-gallery-header {
+        position: absolute;
+        bottom: 100%;
+        left: 0;
+        z-index: 12;
+        opacity: 0;
+        pointer-events: none;
+    }
+    #document-wrapper[data-editor-can-modify] .image-gallery:is(:hover, :focus-within) > .image-gallery-header {
+        opacity: 1;
+        pointer-events: auto;
+    }
+    #document-wrapper[data-editor-can-modify] .gallery-slot.has-img:not([data-flowchart-slot-id])
+        .slot-actions > button:not(.move-btn) {
+        display: none;
+    }
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    [data-pagination-fragment-type="table"]:not(
+        [data-pagination-fragment-root="true"]
+    )
+    > table
+    > thead,
+body.pagination-v32-ready
+    #document-wrapper
+    [data-pagination-nested-table-fragment="true"]
+    > table
+    > thead {
+    display: none !important;
+}
+
+body.pagination-v32-ready .pagination-overflow {
+    overflow: visible !important;
+    outline: 2px solid #dc2626;
+    outline-offset: 4px;
+}
+
+.pagination-continuation-label {
+    display: block !important;
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    z-index: 20;
+    padding: 2px 7px;
+    border: 1px solid #bfdbfe;
+    border-radius: 4px;
+    color: #1d4ed8;
+    background: #eff6ff;
+    font: 600 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+    pointer-events: none;
+}
+
+.pagination-overflow::after {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    z-index: 30;
+    padding: 4px 8px;
+    border-radius: 4px;
+    color: #991b1b;
+    background: #fee2e2;
+    content: "存在无法自动拆分的超长内容";
+    font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+}
+
+body.pagination-v32-ready
+    :is(.para-block, .rich-block)[data-pagination-continuation-fragment="true"]
+    .para-num {
+    display: none !important;
+}
+
+body.pagination-v32-ready
+    .rich-block[data-pagination-continuation-fragment="true"] {
+    margin-top: 0 !important;
+}
+
+body.pagination-v32-ready
+    .rich-block[data-pagination-continuation-fragment="true"]
+    .rich-text-content:empty {
+    display: none !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+}
+
+body.pagination-v32-ready
+    .rich-block[data-pagination-continuation-fragment="true"][data-pagination-retain-number-gutter="true"]
+    > .para-num,
+body.pagination-v2-ready
+    .rich-block[data-pagination-continuation-fragment="true"][data-pagination-retain-number-gutter="true"]
+    > .para-num {
+    display: block !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(.para-block, .rich-block)
+    .rich-text-content {
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    :is(.para-block, .rich-block)
+    > .para-num {
+    margin-top: 0 !important;
+    padding-top: 0 !important;
+    line-height: 24px !important;
+    text-align: left !important;
+}
+
+@media screen {
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block)::before {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: -16px;
+        width: 12px;
+        border-radius: 2px;
+        background: transparent;
+        content: "";
+        cursor: default;
+        pointer-events: auto;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block):hover::before {
+        background: #dbeafe;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block).paragraph-selected {
+        border-radius: 4px;
+        outline: 2px solid #3b82f6;
+        outline-offset: 1px;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block).paragraph-selection-anchor {
+        outline-color: #1d4ed8;
+    }
+
+    body.pagination-paragraph-selecting,
+    body.pagination-paragraph-selecting #document-wrapper * {
+        cursor: default !important;
+        user-select: none !important;
+    }
+}
+
+@media print {
+    body.pagination-v32-ready #document-wrapper > [data-pagination-print-omit="true"] {
+        display: none !important;
+    }
+
+    @page {
+        size: A4 portrait;
+        margin: 0;
+    }
+
+    @page portrait {
+        size: A4 portrait;
+        margin: 0;
+    }
+
+    @page landscape {
+        size: A4 landscape;
+        margin: 0;
+    }
+
+    html,
+    body,
+    #document-wrapper {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+    }
+
+    body.pagination-v32-ready #document-wrapper {
+        display: contents !important;
+    }
+
+    /* Extensions can append zero-height hosts beside BODY. Even an empty host
+       can switch a named paper page to an anonymous trailing sheet. Exclude
+       non-document UI at both roots; keep every business and manual page. */
+    html > :not(head):not(body),
+    body.pagination-v32-ready > :not(#document-wrapper) {
+        display: none !important;
+    }
+
+    body.pagination-v32-ready .a4-page,
+    body.pagination-v32-ready .a4-page-landscape {
+        margin: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+        box-sizing: border-box !important;
+        overflow: hidden !important;
+        break-inside: auto !important;
+        page-break-inside: auto !important;
+        break-after: auto !important;
+        page-break-after: auto !important;
+    }
+
+    body.pagination-v32-ready .a4-page {
+        page: portrait;
+        width: var(--pagination-page-width) !important;
+        height: var(--pagination-page-height) !important;
+        min-height: var(--pagination-page-height) !important;
+        max-height: var(--pagination-page-height) !important;
+        padding: var(--pagination-page-padding-top)
+            var(--pagination-page-padding-x)
+            var(--pagination-page-padding-bottom) !important;
+    }
+
+    body.pagination-v32-ready .a4-page-landscape {
+        page: landscape;
+        width: var(--pagination-landscape-width) !important;
+        height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+        min-height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+        max-height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+        padding: var(--pagination-landscape-padding-y)
+            var(--pagination-landscape-padding-x) !important;
+    }
+
+    body.pagination-v32-ready
+        :is(.a4-page, .a4-page-landscape)
+        * {
+        break-before: auto !important;
+        page-break-before: auto !important;
+        break-after: auto !important;
+        page-break-after: auto !important;
+    }
+
+    body.pagination-v32-ready #page-cover {
+        page: portrait;
+        width: var(--pagination-page-width) !important;
+        height: var(--pagination-page-height) !important;
+        min-height: var(--pagination-page-height) !important;
+        max-height: var(--pagination-page-height) !important;
+        padding: var(--pagination-cover-padding-y)
+            var(--pagination-cover-padding-x) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: space-between !important;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        > [data-pagination-last-page="true"],
+    body.pagination-v32-ready .a4-page:last-child,
+    body.pagination-v32-ready .a4-page-landscape:last-child {
+        height: var(--pagination-page-height) !important;
+        min-height: var(--pagination-page-height) !important;
+        max-height: var(--pagination-page-height) !important;
+        break-after: auto !important;
+        page-break-after: auto !important;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        > .a4-page-landscape[data-pagination-last-page="true"],
+    body.pagination-v32-ready .a4-page-landscape:last-child {
+        height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+        min-height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+        max-height: calc(var(--pagination-landscape-height) - 0.2mm) !important;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block)
+        .rich-text-content {
+        min-height: 1.5em !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        box-sizing: border-box !important;
+        white-space: normal !important;
+        word-break: normal !important;
+        overflow-wrap: anywhere !important;
+        background: transparent !important;
+        box-shadow: none !important;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block).paragraph-selected,
+    body.pagination-v32-ready
+        #document-wrapper
+        :is(.para-block, .rich-block).paragraph-selection-anchor {
+        outline: 0 !important;
+    }
+
+    body.pagination-v32-ready .editable-table td[contenteditable],
+    body.pagination-v32-ready .editable-table th[contenteditable] {
+        padding: 0.4rem 0.6rem !important;
+    }
+
+    body.pagination-v32-ready
+        #document-wrapper
+        .editable-table
+        tr:not(.fake-header)
+        > td[contenteditable="true"]:hover:not([data-cell-fill]) {
+        background: transparent !important;
+        box-shadow: none !important;
+        outline: none !important;
+    }
+
+    body.pagination-v32-ready .premium-matrix td[contenteditable],
+    body.pagination-v32-ready .premium-matrix th[contenteditable],
+    body.pagination-v32-ready .editable-table.template-matrix-table :is(td, th)[contenteditable] {
+        padding: 0.5rem 0.75rem !important;
+    }
+
+    body.pagination-v32-ready .sipoc-table td[contenteditable],
+    body.pagination-v32-ready .sipoc-table th[contenteditable] {
+        padding: 0.4rem 0.5rem !important;
+    }
+
+    body.pagination-v32-ready
+        :is(.editable-table, .premium-matrix, .sipoc-table)
+        :is(td, th) {
+        white-space: normal !important;
+        word-break: normal !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .pagination-continuation-label,
+    .pagination-overflow::after {
+        display: none !important;
+    }
+}
+
+body.pagination-v32-ready .sipoc-table :is(th, td) {
+    padding: 0.4rem 0.35rem !important;
+    white-space: normal !important;
+    word-break: break-all !important;
+    overflow-wrap: normal !important;
+    hyphens: none !important;
+    letter-spacing: 0 !important;
+}
+
+body.pagination-v32-ready
+    .sipoc-table
+    :is(th, td)[contenteditable] {
+    padding: 0.4rem 0.35rem !important;
+}
+
+@media screen {
+    body.pagination-v32-ready .office-context-tools {
+        display: none !important;
+    }
+}
+
+@media print {
+    body.pagination-v32-ready
+        #page-cover
+        > div:first-child
+        [contenteditable="true"] {
+        margin: -2px -4px !important;
+        padding: 2px 4px !important;
+    }
+
+    body.pagination-v32-ready
+        #page-cover
+        .cover-hero-bg
+        > .text-xs[contenteditable="true"] {
+        margin: -2px -4px 16px !important;
+        padding: 2px 4px !important;
+    }
+
+    body.pagination-v32-ready
+        #page-cover
+        .cover-hero-bg
+        h1[contenteditable="true"] {
+        margin: 0 !important;
+        padding: 2px 4px !important;
+    }
+
+    body.pagination-v32-ready
+        #page-cover
+        .cover-hero-bg
+        > .text-base[contenteditable="true"] {
+        margin: -2px -4px !important;
+        padding: 2px 4px !important;
+    }
+}
+[data-pagination-empty-anchor="true"] {
+    display: none !important;
+}
+
+body.pagination-v32-ready
+    #document-wrapper
+    .sipoc-step.pagination-empty-sipoc-root {
+    display: none !important;
+}
+
+body.pagination-v32-ready
+    #rt-toolbar.office-mini-toolbar
+    .office-mini-numbering {
+    width: 38px !important;
+    flex-basis: 38px !important;
+    font-size: 11px !important;
+    white-space: nowrap;
+}
+
+/* V34: keep the command surface at a fixed two-row size; zoom only the document. */
+@media screen {
+    body.pagination-v32-ready #document-wrapper {
+        zoom: var(--editor-document-zoom, 1);
+    }
+
+    body.pagination-v32-ready .office-ribbon,
+    body.pagination-v32-ready .office-commandbar,
+    body.pagination-v32-ready .office-commandbar-tools {
+        height: 84px !important;
+        min-height: 84px !important;
+        max-height: 84px !important;
+    }
+
+    body.pagination-v32-ready .office-commandbar-tools {
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+    }
+
+    body.pagination-v32-ready .office-tool-group {
+        height: 76px !important;
+        min-height: 76px !important;
+        max-height: 76px !important;
+        grid-template-rows: repeat(2, 34px) !important;
+        flex: 0 0 auto !important;
+    }
+
+    body.pagination-v32-ready
+        .office-tool-group
+        > :is(button, select, label) {
+        height: 34px !important;
+        min-height: 34px !important;
+        max-height: 34px !important;
+    }
+
+    body.pagination-v32-ready
+        .office-tool-group
+        > .office-command-labeled:not(.office-file-primary) {
+        width: auto !important;
+        min-width: 34px !important;
+        max-width: none !important;
+        padding: 0 7px !important;
+    }
+
+    body.pagination-v32-ready
+        :is(.office-command-labeled, .office-numbering-button, .office-command-toggle)
+        > span {
+        display: inline !important;
+    }
+
+    body.pagination-v32-ready .office-numbering-button {
+        width: 44px !important;
+        min-width: 44px !important;
+        max-width: 44px !important;
+        flex: 0 0 44px !important;
+    }
+}
+
+@media print {
+    #document-wrapper {
+        zoom: 1 !important;
+    }
+}
+/* Source cell typography applies to unstyled runs and paragraphs inside pasted tables. */
+#document-wrapper .clipboard-editable-table :is(td, th) :is(span, p, div, b, strong, i, em, u, s, strike, ul, ol, li) {
+    font-family: inherit;
+    font-size: inherit;
+}
+
+body[data-clipboard-resize-cursor="row"] #document-wrapper table:is(.clipboard-editable-table, .office-imported-table) :is(th, td),
+body[data-clipboard-resize-cursor="row"] #document-wrapper table:is(.clipboard-editable-table, .office-imported-table) :is(th, td) * {
+    cursor: row-resize !important;
+}
+
+body[data-clipboard-resize-cursor="col"] #document-wrapper table:is(.clipboard-editable-table, .office-imported-table) :is(th, td),
+body[data-clipboard-resize-cursor="col"] #document-wrapper table:is(.clipboard-editable-table, .office-imported-table) :is(th, td) * {
+    cursor: col-resize !important;
+}
+

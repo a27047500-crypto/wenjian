@@ -1,0 +1,120 @@
+/* ============================================================
+   迎审平台主题对齐层 (theme-ysp.css)
+   作用：把「流程文件管理平台」的苹果毛玻璃风，对齐到迎审平台的
+        扁平企业风（蓝 #3157f6 / 纯白面板 / 10px 圆角 / 轻阴影）。
+   特点：纯追加覆盖，不改原内联样式；删掉本文件 <link> 即可完全还原。
+   必须放在页面内联 <style> 之后（靠"后定义胜出"覆盖同名规则）。
+   ============================================================ */
+
+:root {
+  /* —— 配色重映射 —— */
+  --bg: #f5f7fb;
+  --panel: #ffffff;
+  --panel-solid: #ffffff;
+  --line: #e5e9f1;
+  --text: #171a22;
+  --soft-text: #4d5667;
+  --muted: #7b8496;
+  --accent: #3157f6;
+  --dept-accent: #3157f6;
+
+  /* —— 圆角拍平 —— */
+  --radius-xl: 12px;
+  --radius-lg: 10px;
+
+  /* —— 阴影减轻 —— */
+  --shadow-xl: 0 16px 36px rgba(23, 26, 34, 0.08);
+  --shadow-md: 0 8px 24px rgba(23, 26, 34, 0.06);
+}
+
+/* —— 背景：去掉苹果蓝光晕，换成迎审柔和底 —— */
+body {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(245, 247, 251, 0.92) 240px),
+    radial-gradient(circle at 18% 0%, rgba(49, 87, 246, 0.07), transparent 28%),
+    var(--bg) !important;
+}
+
+/* —— 面板/卡片：实色白 + 去毛玻璃 —— */
+.topbar,
+.panel,
+.login-card,
+.main-actions-card,
+.stat-card,
+.doc-card,
+.list-card,
+.account-card {
+  background: #ffffff !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-color: var(--line) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+.topbar { border-radius: 12px !important; }
+.main-panel {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+/* —— 输入框/幽灵按钮：去半透明 —— */
+.ghost,
+.input,
+.select {
+  background: #ffffff !important;
+}
+.input:focus,
+.select:focus {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(49, 87, 246, 0.14) !important;
+}
+
+/* —— 圆角统一（原 14px 胶囊 → 10px） —— */
+.btn,
+.ghost,
+.input,
+.select,
+.action-link,
+.doc-actions button {
+  border-radius: 10px !important;
+}
+
+/* —— 主按钮：苹果蓝渐变 → 迎审蓝实色 —— */
+.btn,
+.action-link.primary,
+.doc-actions button.primary {
+  background: var(--accent) !important;
+  box-shadow: 0 10px 22px rgba(49, 87, 246, 0.20) !important;
+}
+.btn:hover,
+.action-link.primary:hover,
+.doc-actions button.primary:hover {
+  background: #284bd6 !important;
+}
+
+/* —— 品牌图标渐变块 —— */
+.brand-mark {
+  background: linear-gradient(135deg, #4f6dff 0%, #3157f6 100%) !important;
+  box-shadow: 0 12px 26px rgba(49, 87, 246, 0.22) !important;
+  border-radius: 12px !important;
+}
+
+/* —— 专项看板入口胶囊（保留胶囊形，仅换色） —— */
+.special-entry {
+  border-color: rgba(49, 87, 246, 0.5) !important;
+  background: rgba(49, 87, 246, 0.06) !important;
+  color: #3157f6 !important;
+}
+.special-entry:hover {
+  background: rgba(49, 87, 246, 0.12) !important;
+  border-color: rgba(49, 87, 246, 0.8) !important;
+}
+
+/* —— 蓝色徽章/标签 —— */
+.badge.blue {
+  color: #284bd6 !important;
+  background: rgba(49, 87, 246, 0.1) !important;
+}
+
+/* —— 通用：把残留的苹果蓝文字统一成迎审蓝 —— */
+a { color: var(--accent); }

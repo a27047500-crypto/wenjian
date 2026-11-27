@@ -1,0 +1,1826 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>流程文件管理平台</title>
+  <meta name="theme-color" content="#f5f5f7">
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --panel: rgba(255, 255, 255, 0.86);
+      --panel-solid: rgba(255, 255, 255, 0.95);
+      --line: rgba(15, 23, 42, 0.08);
+      --text: #273244;
+      --muted: #7e899a;
+      --soft-text: #546174;
+      --accent: #0071e3;
+      --shadow-xl: 0 24px 70px rgba(15, 23, 42, 0.08);
+      --shadow-md: 0 14px 32px rgba(15, 23, 42, 0.06);
+      --radius-xl: 28px;
+      --radius-lg: 22px;
+      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-ui);
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(0, 113, 227, 0.16), transparent 26%),
+        radial-gradient(circle at top right, rgba(82, 196, 255, 0.12), transparent 18%),
+        linear-gradient(180deg, #fbfbfd 0%, var(--bg) 100%);
+    }
+
+    .shell {
+      min-height: 100vh;
+      padding: 22px;
+    }
+
+    .topbar,
+    .panel,
+    .login-card {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: var(--shadow-xl);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 16px 18px;
+      border-radius: 24px;
+      max-width: 1480px;
+      margin: 0 auto 18px;
+    }
+
+    .topbar-right {
+      display: grid;
+      justify-items: end;
+      gap: 6px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+
+    .special-entry {
+      min-height: 42px;
+      padding: 0 18px;
+      border-radius: 980px;
+      border: 1.5px solid rgba(0, 113, 227, 0.55);
+      background: rgba(0, 113, 227, 0.06);
+      color: #0a63c8;
+      font-weight: 500;
+      font-size: 14px;
+      color: #0071e3;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      letter-spacing: -0.01em;
+      transition: background .15s ease, box-shadow .15s ease, border-color .15s ease;
+      box-shadow: none;
+      white-space: nowrap;
+    }
+
+    .special-entry:hover {
+      background: rgba(0, 113, 227, 0.12);
+      border-color: rgba(0, 113, 227, 0.8);
+      box-shadow: none;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: linear-gradient(135deg, #0a84ff 0%, #0071e3 100%);
+      box-shadow: 0 16px 32px rgba(0, 113, 227, 0.24);
+    }
+
+    .brand-copy h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      color: #111827;
+    }
+
+    .brand-copy p {
+      margin: 2px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .top-actions,
+    .workspace-actions,
+    .toolbar,
+    .doc-actions,
+    .session-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .identity-line {
+      min-height: 16px;
+      color: #9aa3b2;
+      font-size: 12px;
+      line-height: 1.3;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .btn,
+    .ghost,
+    .input,
+    .select,
+    .action-link,
+    .doc-actions button {
+      min-height: 42px;
+      border-radius: 14px;
+      border: 1px solid transparent;
+      font: inherit;
+      transition: all .18s ease;
+    }
+
+    .btn,
+    .ghost,
+    .action-link,
+    .doc-actions button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 16px;
+      text-decoration: none;
+      cursor: pointer;
+      background: #fff;
+      color: var(--soft-text);
+      border-color: var(--line);
+    }
+
+    .btn,
+    .action-link.primary,
+    .doc-actions button.primary {
+      color: #fff;
+      border-color: transparent;
+      background: linear-gradient(135deg, #0a84ff 0%, #0071e3 100%);
+      box-shadow: 0 18px 36px rgba(0, 113, 227, 0.18);
+    }
+
+    .ghost {
+      background: rgba(255, 255, 255, 0.86);
+    }
+
+    .input,
+    .select {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.86);
+      border-color: var(--line);
+      padding: 0 14px;
+      outline: none;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: 16px;
+      max-width: 1480px;
+      margin: 0 auto;
+    }
+
+    .panel {
+      border-radius: var(--radius-xl);
+      padding: 20px;
+    }
+
+    .main-panel {
+      padding: 4px 0 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+      margin-bottom: 14px;
+    }
+
+    .main-actions-card {
+      width: 100%;
+      min-height: 76px;
+      padding: 16px;
+      border-radius: 22px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.72);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.045);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+
+    .panel-title h2,
+    .panel-title h3 {
+      margin: 0;
+      letter-spacing: -0.04em;
+    }
+
+    .panel-title h2 {
+      font-size: 34px;
+      line-height: 1.05;
+      color: #1d2635;
+    }
+
+    .panel-title h3 {
+      font-size: 24px;
+      line-height: 1.1;
+    }
+
+    .panel-title p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .stats { display: none; }
+
+    .stat-card,
+    .doc-card,
+    .list-card,
+    .account-card {
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.95);
+      box-shadow: var(--shadow-md);
+    }
+
+    .stat-card {
+      padding: 16px 18px;
+    }
+
+    .stat-card strong {
+      display: block;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+      margin-bottom: 4px;
+    }
+
+    .stat-card span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .action-source {
+      display: none;
+    }
+
+    .list-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 14px;
+      padding: 18px 20px;
+      border-radius: 22px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.78);
+      box-shadow: 0 16px 38px rgba(15, 23, 42, 0.035);
+    }
+
+    .list-head-title {
+      min-width: 0;
+    }
+
+    .list-head h2 {
+      margin: 0;
+      color: #1d2635;
+      font-size: 28px;
+      line-height: 1.15;
+      letter-spacing: -0.04em;
+    }
+
+    .list-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .list-head .btn {
+      min-width: 118px;
+      flex: 0 0 auto;
+    }
+
+    .toolbar {
+      margin-bottom: 24px;
+      align-items: center;
+      justify-content: flex-start;
+      flex-wrap: nowrap;
+      padding: 14px;
+      border-radius: 22px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.74);
+      box-shadow: 0 16px 38px rgba(15, 23, 42, 0.035);
+    }
+
+    .input {
+      flex: 1 1 300px;
+      min-width: 220px;
+      max-width: 390px;
+    }
+
+    .select {
+      flex: 0 1 132px;
+      min-width: 110px;
+    }
+
+    #departmentFilter {
+      flex-basis: 220px;
+      min-width: 160px;
+    }
+
+    .toolbar .ghost {
+      min-width: 98px;
+      flex: 0 0 auto;
+      padding: 0 13px;
+      background: rgba(255, 255, 255, 0.92);
+      color: #475467;
+      box-shadow: 0 8px 18px rgba(15, 23, 42, 0.035);
+    }
+
+    .toolbar .btn {
+      min-width: 104px;
+      flex: 0 0 auto;
+      padding: 0 14px;
+    }
+
+    .doc-list,
+    .review-list,
+    .people-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    .department-hub {
+      display: grid;
+      gap: 22px;
+    }
+
+    .department-hub-head {
+      display: grid;
+      grid-template-columns: 1fr;
+      align-items: stretch;
+      gap: 16px;
+    }
+
+    .department-hub-head h3 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.04em;
+      color: #1d2635;
+    }
+
+    .department-hub-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .department-title-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      min-height: 106px;
+      padding: 20px 22px;
+      border-radius: 22px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.86);
+      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.045);
+    }
+
+    .department-title-main {
+      min-width: 0;
+    }
+
+    .department-title-main h3 {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+
+    .department-title-main h3::before {
+      content: "";
+      width: 9px;
+      height: 28px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #0a84ff, #64d2ff);
+      box-shadow: 0 10px 20px rgba(10, 132, 255, 0.18);
+    }
+
+    .department-summary-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .department-hub-head .department-summary-grid {
+      display: grid;
+      gap: 18px;
+    }
+
+    .department-summary-card {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-height: 132px;
+      padding: 20px;
+      border-radius: 18px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background:
+        linear-gradient(135deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.82)),
+        color-mix(in srgb, var(--dept-accent, #0071e3) 5%, white);
+      box-shadow: 0 20px 46px rgba(15, 23, 42, 0.055);
+    }
+
+    .department-summary-icon,
+    .department-row-icon,
+    .department-mini-icon,
+    .doc-row-icon {
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      color: var(--dept-accent, #0071e3);
+      background: color-mix(in srgb, var(--dept-accent, #0071e3) 13%, white);
+      line-height: 1;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    .department-summary-icon {
+      width: 70px;
+      height: 70px;
+      border-radius: 20px;
+      font-size: 34px;
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dept-accent, #0071e3) 10%, transparent);
+    }
+
+    .department-summary-card strong {
+      display: block;
+      font-size: 34px;
+      letter-spacing: -0.05em;
+      line-height: 1;
+      margin-bottom: 8px;
+      color: var(--dept-accent, #0071e3);
+    }
+
+    .department-summary-card > div span,
+    .department-summary-card small {
+      display: block;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .department-summary-card small {
+      margin-top: 14px;
+      color: #8a94a6;
+    }
+
+    .department-summary-card::after {
+      content: "";
+      position: absolute;
+      right: -18px;
+      bottom: -34px;
+      width: 148px;
+      height: 88px;
+      border-radius: 999px;
+      border: 2px solid color-mix(in srgb, var(--dept-accent, #0071e3) 22%, transparent);
+      transform: rotate(-18deg);
+      opacity: .5;
+    }
+
+    .department-section {
+      display: grid;
+      gap: 14px;
+      padding: 18px;
+      border-radius: 22px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.76);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.04);
+    }
+
+    .department-section h4 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.03em;
+      color: #1d2635;
+    }
+
+    .department-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 2px;
+    }
+
+    .department-section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 42px;
+      padding: 6px 12px 6px 8px;
+      border-radius: 14px;
+      background: rgba(248, 250, 252, 0.92);
+      border: 1px solid rgba(15, 23, 42, 0.055);
+    }
+
+    .department-section-title .section-icon {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: #0a63c8;
+      background: rgba(0, 113, 227, 0.09);
+      font-size: 14px;
+      line-height: 1;
+    }
+
+    .department-section-head span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .department-list-panel {
+      overflow: hidden;
+      border-radius: 18px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.035);
+    }
+
+    .department-row,
+    .department-mini-row {
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+      background: transparent;
+      color: var(--soft-text);
+      font: inherit;
+      appearance: none;
+      cursor: pointer;
+      transition: background .16s ease;
+    }
+
+    .department-row:last-child,
+    .department-mini-row:last-child {
+      border-bottom: 0;
+    }
+
+    .department-row:hover,
+    .department-mini-row:hover {
+      background: rgba(0, 113, 227, 0.028);
+    }
+
+    .department-row {
+      display: grid;
+      grid-template-columns: 54px minmax(0, 1fr) 86px 86px 86px 66px;
+      align-items: center;
+      gap: 18px;
+      min-height: 82px;
+      padding: 0 22px;
+      text-align: left;
+    }
+
+    .department-row-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 14px;
+      font-size: 17px;
+    }
+
+    .department-row-title strong,
+    .department-mini-title strong {
+      display: block;
+      overflow: hidden;
+      color: #263246;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 16px;
+    }
+
+    .department-row-title span,
+    .department-mini-row span,
+    .department-row-metric span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .department-row-metric {
+      text-align: center;
+    }
+
+    .department-row-metric b {
+      display: block;
+      color: #243047;
+      font-size: 16px;
+      letter-spacing: -0.03em;
+    }
+
+    .department-enter {
+      color: #667085;
+      font-size: 13px;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .department-all-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .department-mini-row {
+      display: grid;
+      grid-template-columns: 34px minmax(0, 1fr) 70px 70px 26px;
+      align-items: center;
+      gap: 14px;
+      min-height: 58px;
+      padding: 0 18px;
+      text-align: left;
+    }
+
+    .department-mini-row:nth-child(odd) {
+      border-right: 1px solid rgba(15, 23, 42, 0.06);
+    }
+
+    .department-mini-icon {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      background: #f3f6fa;
+      font-size: 12px;
+    }
+
+    .department-mini-arrow {
+      color: #98a2b3;
+      text-align: right;
+    }
+
+    .department-detail-view {
+      display: grid;
+      gap: 18px;
+    }
+
+    .department-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 18px 20px;
+      border-radius: 20px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: 0 18px 44px rgba(15, 23, 42, 0.05);
+    }
+
+    .department-detail-head strong {
+      display: block;
+      font-size: 26px;
+      letter-spacing: -0.03em;
+    }
+
+    .department-detail-head span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .document-table {
+      overflow: hidden;
+      border-radius: 20px;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      background: rgba(255, 255, 255, 0.92);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.045);
+    }
+
+    .doc-row {
+      display: grid;
+      grid-template-columns: 42px minmax(220px, 1fr) 120px 142px minmax(180px, auto);
+      gap: 16px;
+      align-items: center;
+      min-height: 78px;
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.055);
+    }
+
+    .doc-row:last-child {
+      border-bottom: 0;
+    }
+
+    .doc-row-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      --dept-accent: #0071e3;
+    }
+
+    .doc-row-main strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    .doc-row-main span,
+    .doc-row-meta {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .doc-row-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .doc-row-actions .action-link,
+    .doc-row-actions button {
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 12px;
+      font-size: 12px;
+    }
+
+    .doc-card {
+      padding: 18px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .doc-meta strong {
+      display: block;
+      font-size: 18px;
+      line-height: 1.3;
+      margin-bottom: 8px;
+    }
+
+    .doc-meta p,
+    .account-card p,
+    .list-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .doc-badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+    }
+
+    .badge.blue { color: #0a63c8; background: rgba(0, 113, 227, 0.1); }
+    .badge.green { color: #157c31; background: rgba(52, 199, 89, 0.12); }
+    .badge.orange { color: #b36a00; background: rgba(255, 159, 10, 0.14); }
+    .badge.red { color: #ba251a; background: rgba(255, 69, 58, 0.12); }
+    .badge.gray { color: #4b5563; background: rgba(100, 116, 139, 0.12); }
+
+    .side-stack {
+      display: grid;
+      align-content: start;
+      gap: 14px;
+    }
+
+    .side-stack.utility-mounts {
+      display: none;
+    }
+
+    .side-stack .panel {
+      padding: 18px;
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.06);
+    }
+
+    .side-stack .panel-title h3 {
+      font-size: 22px;
+    }
+
+    .session-card {
+      display: grid;
+      gap: 10px;
+    }
+
+    .account-card,
+    .list-card,
+    .review-card {
+      padding: 18px;
+    }
+
+    .account-card strong,
+    .list-card strong,
+    .review-card strong {
+      display: block;
+      font-size: 16px;
+      margin-bottom: 6px;
+    }
+
+    .review-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .review-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 78;
+    }
+
+    .review-overlay.open { display: flex; }
+
+    .review-modal {
+      width: min(980px, calc(100vw - 40px));
+      max-height: min(780px, calc(100vh - 48px));
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border-radius: 28px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow-xl);
+    }
+
+    .review-modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 24px 26px 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .review-modal-head h3 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.04em;
+    }
+
+    .review-modal-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .review-modal-tools {
+      display: flex;
+      gap: 10px;
+      padding: 14px 26px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(248, 250, 252, 0.68);
+    }
+
+    .review-modal-body {
+      min-height: 0;
+      overflow: auto;
+      padding: 18px 26px 26px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .empty {
+      padding: 26px 20px;
+      border-radius: var(--radius-lg);
+      border: 1px dashed rgba(0, 113, 227, 0.18);
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.55);
+      text-align: center;
+      font-size: 14px;
+    }
+
+    .login-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.18);
+      backdrop-filter: blur(8px);
+      z-index: 50;
+    }
+
+    .login-overlay.open { display: flex; }
+
+    body.logged-out .shell {
+      display: none;
+    }
+
+    body.logged-out .login-overlay {
+      display: flex;
+      background:
+        radial-gradient(circle at 20% 12%, rgba(0, 113, 227, 0.18), transparent 28%),
+        radial-gradient(circle at 82% 18%, rgba(52, 199, 89, 0.12), transparent 24%),
+        linear-gradient(180deg, #fbfbfd 0%, #f5f5f7 100%);
+    }
+
+    body.logged-out #closeLoginBtn {
+      display: none;
+    }
+
+    body.logged-out .login-card {
+      width: min(520px, 100%);
+      padding: 34px;
+      background: rgba(255, 255, 255, 0.78);
+      box-shadow: 0 34px 90px rgba(15, 23, 42, 0.12);
+    }
+
+    .settings-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.22);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 80;
+    }
+
+    .settings-overlay.open { display: flex; }
+
+    .settings-card {
+      width: min(1120px, calc(100vw - 40px));
+      height: min(760px, calc(100vh - 48px));
+      overflow: hidden;
+      border-radius: 28px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow-xl);
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+    }
+
+    .settings-sidebar {
+      padding: 22px;
+      min-height: 0;
+      overflow: auto;
+      border-right: 1px solid var(--line);
+      background: rgba(245, 245, 247, 0.62);
+    }
+
+    .settings-sidebar h3 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      letter-spacing: -0.04em;
+    }
+
+    .settings-sidebar p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .settings-tabs {
+      display: grid;
+      gap: 8px;
+    }
+
+    .settings-tab {
+      min-height: 40px;
+      border: 0;
+      border-radius: 14px;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-weight: 600;
+      text-align: left;
+      padding: 0 12px;
+      cursor: pointer;
+    }
+
+    .settings-tab.active {
+      color: #0a63c8;
+      background: rgba(0, 113, 227, 0.1);
+    }
+
+    .settings-main {
+      min-height: 0;
+      height: 100%;
+      overflow: hidden;
+      padding: 22px;
+      background: rgba(251, 251, 253, 0.7);
+    }
+
+    .settings-pane {
+      height: 100%;
+      min-height: 0;
+    }
+
+    .settings-pane > div {
+      height: 100%;
+      min-height: 0;
+    }
+
+    .settings-pane[hidden] {
+      display: none;
+    }
+
+    .settings-pane .panel {
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 22px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.9);
+      box-shadow: none;
+    }
+
+    .settings-pane .panel-title {
+      flex: 0 0 auto;
+    }
+
+	    .settings-pane .people-list,
+	    .settings-pane #onlineSessionsList,
+	    .settings-pane #aiAdminPanel,
+	    .settings-pane #documentAssignmentList {
+	      flex: 1 1 auto;
+	      min-height: 0;
+	      overflow-y: auto;
+      padding-right: 6px;
+      scrollbar-width: thin;
+    }
+
+    .settings-pane .people-list {
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      align-content: start;
+      gap: 12px;
+    }
+
+    .settings-pane .list-card {
+      padding: 15px;
+      border-radius: 18px;
+      box-shadow: none;
+      background: rgba(255, 255, 255, 0.82);
+    }
+
+    .settings-pane .doc-actions {
+      gap: 8px;
+    }
+
+    .settings-pane .doc-actions button {
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 12px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .account-create-card {
+      border-color: rgba(0, 113, 227, 0.18) !important;
+      background: linear-gradient(135deg, rgba(0, 113, 227, 0.08), rgba(255, 255, 255, 0.94)) !important;
+    }
+
+    .account-create-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .account-create-grid input,
+    .account-create-grid select {
+      min-width: 0;
+      min-height: 38px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 0 12px;
+      background: rgba(255, 255, 255, 0.86);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+    }
+
+    .account-create-options {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+	    .account-create-options label {
+	      display: inline-flex;
+	      align-items: center;
+	      gap: 6px;
+	      min-height: 28px;
+	      padding: 0 10px;
+	      border: 1px solid var(--line);
+	      border-radius: 999px;
+	      background: rgba(255, 255, 255, 0.72);
+	    }
+
+	    .document-assignment-list {
+	      display: grid;
+	      gap: 10px;
+	    }
+
+	    .document-assignment-row {
+	      display: grid;
+	      grid-template-columns: minmax(0, 1fr) 190px auto;
+	      align-items: center;
+	      gap: 12px;
+	      padding: 14px;
+	      border: 1px solid rgba(15, 23, 42, 0.08);
+	      border-radius: 18px;
+	      background: rgba(255, 255, 255, 0.82);
+	    }
+
+	    .document-assignment-main {
+	      min-width: 0;
+	    }
+
+	    .document-assignment-main strong {
+	      display: block;
+	      overflow: hidden;
+	      color: #1d2635;
+	      font-size: 14px;
+	      font-weight: 650;
+	      text-overflow: ellipsis;
+	      white-space: nowrap;
+	    }
+
+	    .document-assignment-main p {
+	      margin: 4px 0 0;
+	      overflow: hidden;
+	      color: #7a8699;
+	      font-size: 12px;
+	      text-overflow: ellipsis;
+	      white-space: nowrap;
+	    }
+
+	    .document-assignment-select {
+	      width: 100%;
+	      min-height: 38px;
+	    }
+
+	    .assignment-warning {
+	      display: inline-flex;
+	      margin-top: 6px;
+	      color: #b45309;
+	      font-size: 12px;
+	    }
+
+    .history-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.24);
+      backdrop-filter: blur(10px);
+      z-index: 70;
+    }
+
+    .history-overlay.open { display: flex; }
+
+    .template-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 23, 42, 0.24);
+      backdrop-filter: blur(10px);
+      z-index: 75;
+    }
+
+    .template-overlay.open { display: flex; }
+
+    .template-card {
+      width: min(860px, 100%);
+      max-height: 82vh;
+      overflow: hidden;
+      border-radius: 28px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow-xl);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .template-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 22px 24px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .template-head h3 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.03em;
+    }
+
+    .template-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .template-body {
+      padding: 18px 24px 24px;
+      overflow: auto;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .template-option {
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: #fff;
+      box-shadow: var(--shadow-md);
+      text-align: left;
+      padding: 14px 14px 12px;
+      cursor: pointer;
+      transition: transform .18s ease, border-color .18s ease;
+    }
+
+    .template-option:hover {
+      transform: translateY(-2px);
+      border-color: rgba(0, 113, 227, 0.26);
+    }
+
+    .template-option strong {
+      display: block;
+      font-size: 16px;
+      margin-bottom: 6px;
+    }
+
+    .template-option p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .history-card {
+      width: min(780px, 100%);
+      max-height: 82vh;
+      overflow: hidden;
+      border-radius: 28px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: var(--shadow-xl);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .history-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 22px 24px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .history-head h3 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.03em;
+    }
+
+    .history-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .history-body {
+      padding: 18px 24px 24px;
+      overflow: auto;
+      display: grid;
+      gap: 10px;
+    }
+
+    .history-item {
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: #fff;
+      box-shadow: var(--shadow-md);
+      padding: 14px 16px;
+    }
+
+    .history-item strong {
+      display: block;
+      font-size: 15px;
+      margin-bottom: 4px;
+    }
+
+    .history-item p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .login-card {
+      width: min(460px, 100%);
+      border-radius: 30px;
+      padding: 28px;
+    }
+
+    .login-card h2 {
+      margin: 0 0 8px;
+      font-size: 30px;
+      letter-spacing: -0.04em;
+    }
+
+    .login-card p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .field {
+      display: grid;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .field label {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .login-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .login-actions .btn,
+    .login-actions .ghost {
+      flex: 1 1 0;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(16px);
+      min-width: 220px;
+      max-width: 90vw;
+      padding: 14px 18px;
+      border-radius: 16px;
+      color: #fff;
+      background: rgba(20, 20, 23, 0.92);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+      z-index: 90;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @media (max-width: 1220px) {
+      .dashboard { grid-template-columns: 1fr; }
+      .topbar { flex-wrap: wrap; }
+      .department-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .doc-row {
+        grid-template-columns: 42px minmax(220px, 1fr) 110px;
+      }
+      .doc-row-meta,
+      .doc-row-actions {
+        grid-column: 2 / -1;
+      }
+      .doc-row-actions {
+        justify-content: flex-start;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .shell { padding: 14px; }
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .doc-card { flex-direction: column; }
+      .doc-actions > * { flex: 1 1 0; }
+      .template-body { grid-template-columns: 1fr; }
+      .settings-card {
+        grid-template-columns: 1fr;
+        height: min(86vh, 760px);
+      }
+      .settings-sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .settings-tabs {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .department-summary-grid,
+      .department-all-grid {
+        grid-template-columns: 1fr;
+      }
+      .department-hub-head {
+        grid-template-columns: 1fr;
+      }
+      .department-title-card {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      .department-title-main h3 {
+        white-space: normal;
+      }
+      .list-head {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      .toolbar {
+        flex-wrap: wrap;
+      }
+      .toolbar .ghost {
+        flex: 1 1 120px;
+      }
+      .toolbar .btn {
+        flex: 1 1 120px;
+      }
+      .department-row,
+      .department-mini-row {
+        grid-template-columns: 34px minmax(0, 1fr) 48px;
+      }
+      .doc-row {
+        grid-template-columns: 34px minmax(0, 1fr);
+      }
+      .doc-row > .badge,
+      .doc-row-meta,
+      .doc-row-actions {
+        grid-column: 2 / -1;
+      }
+      .department-row-metric,
+      .department-mini-row span:nth-last-child(2) {
+        display: none;
+      }
+      .department-enter {
+        text-align: right;
+      }
+    }
+  </style>
+  <link rel="stylesheet" href="/theme-ysp.css?v=ysp1">
+</head>
+<body class="logged-out">
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">FD</div>
+        <div class="brand-copy">
+          <h1>流程文件管理平台</h1>
+          <p>部门起草、提交审核、统一归档。</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <div class="top-actions">
+          <a class="special-entry" href="/special-board.html?reset_cache=1&v=20260508-org-tree-consistent" target="_blank" rel="noreferrer">文件专项看板</a>
+          <button class="ghost" id="settingsBtn" hidden>设置</button>
+          <button class="ghost" id="openLoginBtn">登录</button>
+          <button class="ghost" id="logoutBtn" hidden>退出</button>
+        </div>
+        <div class="identity-line" id="identityLine">未登录</div>
+      </div>
+    </header>
+
+    <section class="dashboard">
+      <section class="panel main-panel">
+        <div class="action-source">
+          <p id="heroText" hidden>16 个部门统一在系统内起草、提交和跟踪流程文件，管理员集中审核。</p>
+          <button class="btn" id="newDocBtn" hidden>新建文件</button>
+        </div>
+
+        <div class="stats">
+          <div class="stat-card"><strong id="docCount">0</strong><span>可访问文档</span></div>
+          <div class="stat-card"><strong id="editCount">0</strong><span>可编辑文档</span></div>
+          <div class="stat-card"><strong id="pendingCount">0</strong><span>待审核</span></div>
+          <div class="stat-card"><strong id="approvedCount">0</strong><span>已批准</span></div>
+        </div>
+
+        <div class="list-head" id="documentListHead" hidden>
+          <div class="list-head-title">
+            <h2 id="documentListTitle">文件列表</h2>
+            <p id="documentListMeta">当前筛选结果。</p>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <input class="input" id="searchInput" placeholder="搜索标题、文号、部门、提交人">
+          <select class="select" id="departmentFilter">
+            <option value="all">全部部门</option>
+          </select>
+          <select class="select" id="scopeFilter">
+            <option value="all">全部范围</option>
+            <option value="company">公司共享</option>
+            <option value="team">部门共享</option>
+            <option value="private">私有</option>
+          </select>
+          <select class="select" id="statusFilter">
+            <option value="all">全部状态</option>
+            <option value="draft">草稿</option>
+            <option value="submitted">待审核</option>
+            <option value="returned">已退回</option>
+            <option value="approved">已批准</option>
+          </select>
+          <select class="select" id="capabilityFilter">
+            <option value="all">全部权限</option>
+            <option value="edit">可编辑</option>
+            <option value="view">只读</option>
+          </select>
+          <button class="ghost" id="reviewQueueBtn" hidden>待审核文件</button>
+          <button class="ghost" id="refreshDocsBtn">刷新列表</button>
+          <button class="btn" id="toolbarNewDocBtn" type="button" data-open-template="1" hidden>新增文件</button>
+          <button class="ghost" id="departmentBackBtn" hidden>返回全部部门</button>
+        </div>
+
+        <div class="doc-list" id="docList">
+          <div class="empty">请先登录后查看文档列表。</div>
+        </div>
+      </section>
+
+      <aside class="side-stack utility-mounts" aria-hidden="true">
+        <section class="panel" id="reviewPanel" hidden>
+          <div class="panel-title" style="margin-bottom: 14px;">
+            <h3>待审核队列</h3>
+            <p>管理员可在这里集中处理提交文件。</p>
+          </div>
+          <div class="review-list" id="reviewListLegacy"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-title" style="margin-bottom: 14px;">
+            <h3>当前账户</h3>
+          </div>
+          <div class="account-card" id="accountCard">
+            <strong>未登录</strong>
+            <p>请先登录后访问文档库和审核功能。</p>
+          </div>
+          <div id="sessionArea" style="margin-top: 14px;">
+            <div class="empty">登录后可查看个人工作区。</div>
+          </div>
+        </section>
+
+	        <section class="panel" id="adminUsersCard" hidden>
+	          <div class="panel-title" style="margin-bottom: 14px;">
+	            <h3>部门账号</h3>
+	            <p>管理员可在网页端修改显示名、部门名称并重置密码（仅管理员可操作）。</p>
+	          </div>
+	          <div class="people-list" id="userList"></div>
+	        </section>
+
+	        <section class="panel" id="documentAssignmentCard" hidden>
+	          <div class="panel-title" style="margin-bottom: 14px;">
+	            <h3>文件分配</h3>
+	            <p>管理员可把首页文件分配到文件专项已有二级部门，部门账号登录后同步可见。</p>
+	          </div>
+	          <div class="document-assignment-list" id="documentAssignmentList"></div>
+	        </section>
+
+	        <section class="panel" id="onlineSessionsCard" hidden>
+          <div class="panel-title" style="margin-bottom: 14px;">
+            <h3>在线账号监控</h3>
+            <p>含无操作保活：页面打开即算在线；并显示一个账号当前在线会话数量。</p>
+          </div>
+          <div id="onlineSessionsList"><div class="empty">正在读取在线账号数据...</div></div>
+        </section>
+
+        <section class="panel" id="aiAdminCard" hidden>
+          <div class="panel-title" style="margin-bottom: 14px;">
+            <h3>AI 管理</h3>
+            <p>管理员可设置 AI 开关、可选模型、每日限额，并查看调用日志。</p>
+          </div>
+          <div id="aiAdminPanel">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+              <div class="field">
+                <label>AI 开关</label>
+                <select class="input" id="aiEnabled">
+                  <option value="true">开启</option>
+                  <option value="false">关闭</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>默认模型</label>
+                <input class="input" id="aiDefaultModel" placeholder="如 deepseek-chat">
+              </div>
+              <div class="field">
+                <label>可用模型（英文逗号分隔）</label>
+                <input class="input" id="aiAllowedModels" placeholder="deepseek-chat,deepseek-reasoner">
+              </div>
+              <div class="field">
+                <label>个人每日调用上限（0=不限）</label>
+                <input class="input" type="number" id="aiLimitPerUser" min="0" placeholder="0">
+              </div>
+              <div class="field">
+                <label>部门每日调用上限（0=不限）</label>
+                <input class="input" type="number" id="aiLimitPerDept" min="0" placeholder="0">
+              </div>
+            </div>
+            <div style="display:flex;gap:10px;margin-bottom:16px;">
+              <button class="btn" onclick="saveAiConfig()">保存 AI 配置</button>
+              <button class="ghost" onclick="loadAiLogs()">刷新日志</button>
+            </div>
+            <div id="aiLogPanel" style="font-size:12px;max-height:260px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:10px;background:#f8fafc;color:#475569;"><div class="empty">正在读取 AI 配置...</div></div>
+          </div>
+        </section>
+      </aside>
+    </section>
+  </div>
+
+  <div class="login-overlay" id="loginOverlay">
+    <div class="login-card">
+      <h2>登录</h2>
+      <p>进入部门文件起草与审核工作台。</p>
+      <div class="field">
+        <label for="usernameInput">用户名</label>
+        <input class="input" id="usernameInput" autocomplete="username" value="">
+      </div>
+      <div class="field">
+        <label for="passwordInput">密码</label>
+        <input class="input" id="passwordInput" type="password" autocomplete="current-password" value="">
+      </div>
+      <div class="login-actions">
+        <button class="ghost" id="closeLoginBtn">关闭</button>
+        <button class="btn" id="submitLoginBtn">进入系统</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="review-overlay" id="reviewOverlay">
+    <div class="review-modal">
+      <div class="review-modal-head">
+        <div>
+          <h3>待审核文件</h3>
+          <p>可按部门筛选，也可以查看全部待审核文件并直接处理。</p>
+        </div>
+        <button class="ghost" id="closeReviewOverlayBtn" type="button">关闭</button>
+      </div>
+      <div class="review-modal-tools">
+        <select class="select" id="reviewDepartmentFilter">
+          <option value="all">全部部门</option>
+        </select>
+        <button class="ghost" id="refreshReviewQueueBtn" type="button">刷新</button>
+      </div>
+      <div class="review-modal-body" id="reviewList"></div>
+    </div>
+  </div>
+
+  <div class="history-overlay" id="historyOverlay">
+    <div class="history-card">
+      <div class="history-head">
+        <div>
+          <h3>历史版本</h3>
+          <p id="historyDocMeta">查看服务器留存的保存、提交和审核记录。</p>
+        </div>
+        <button class="ghost" id="closeHistoryBtn" type="button">关闭</button>
+      </div>
+      <div class="history-body" id="historyList">
+        <div class="empty">请选择一份文档查看版本历史。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="template-overlay" id="templateOverlay">
+    <div class="template-card">
+      <div class="template-head">
+        <div>
+          <h3>选择模板</h3>
+          <p>新建文件前先选择模板类型，后续可在编辑器继续调整，默认可保存到服务器。</p>
+        </div>
+        <button class="ghost" id="closeTemplateBtn" type="button">关闭</button>
+      </div>
+      <div class="template-body">
+        <button class="template-option" data-template="standard-sipoc" type="button">
+          <strong>模板1：流程型文件模板</strong>
+          <p>流程型模板，包含封面、修订履历、文件会签、目录、流程图与 SIPOC 模块。</p>
+        </button>
+        <button class="template-option" data-template="core-fixed" type="button">
+          <strong>模板2：制度类文件模板</strong>
+          <p>封面、修订履历、文件会签、目录固定，制度正文支持按光标插入与调整。</p>
+        </button>
+        <button class="template-option" data-template="fully-flexible" type="button">
+          <strong>模板3：全可调整</strong>
+          <p>除封面、修订履历、文件会签、目录外，其余模块均可自由删除和插入。</p>
+        </button>
+        <button class="template-option" data-template="docx-style-preview" type="button">
+          <strong>模板4：Word 样式预览</strong>
+          <p>先按模板1的版式渲染，用于预览后续 DOCX 模板化效果。</p>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="settings-overlay" id="settingsOverlay">
+    <div class="settings-card">
+      <aside class="settings-sidebar">
+        <h3>设置</h3>
+        <p>集中管理账号、文件分配、在线状态和 AI 配置。</p>
+        <div class="settings-tabs">
+          <button class="settings-tab active" type="button" data-settings-tab="users">部门账号</button>
+          <button class="settings-tab" type="button" data-settings-tab="documents">文件分配</button>
+          <button class="settings-tab" type="button" data-settings-tab="online">在线账号</button>
+          <button class="settings-tab" type="button" data-settings-tab="ai">AI 管理</button>
+        </div>
+        <button class="ghost" id="closeSettingsBtn" type="button" style="width:100%;margin-top:16px;">关闭</button>
+      </aside>
+      <main class="settings-main">
+        <div class="settings-pane" id="settingsPaneUsers">
+          <div id="settingsUsersMount"></div>
+        </div>
+        <div class="settings-pane" id="settingsPaneDocuments" hidden>
+          <div id="settingsDocumentsMount"></div>
+        </div>
+        <div class="settings-pane" id="settingsPaneOnline" hidden>
+          <div id="settingsOnlineMount"></div>
+        </div>
+        <div class="settings-pane" id="settingsPaneAi" hidden>
+          <div id="settingsAiMount"></div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/version.js?v=20260508-org-tree-consistent"></script>
+  <script src="/app.js?v=20260509-office-docx-live-meta"></script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>本地优化验证</title>
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --line: #d9dee7;
+      --text: #111827;
+      --muted: #667085;
+      --ok: #047857;
+      --warn: #b45309;
+      --fail: #b91c1c;
+      --blue: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    header {
+      padding: 28px clamp(18px, 4vw, 48px) 18px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(24px, 4vw, 38px); letter-spacing: 0; }
+    p { margin: 0; color: var(--muted); line-height: 1.65; }
+    main { padding: 24px clamp(18px, 4vw, 48px) 42px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .panel {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      border-radius: 8px;
+      padding: 18px;
+    }
+    .panel strong { display: block; margin-bottom: 8px; font-size: 15px; }
+    .value { font-size: 24px; font-weight: 700; color: var(--blue); }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      font-size: 14px;
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: 0; }
+    th { background: #f0f3f8; color: #344054; }
+    a { color: var(--blue); text-decoration: none; font-weight: 600; }
+    .status {
+      display: inline-flex;
+      min-width: 72px;
+      justify-content: center;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .ok { color: var(--ok); background: #ecfdf3; }
+    .warn { color: var(--warn); background: #fffaeb; }
+    .fail { color: var(--fail); background: #fef3f2; }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 18px 0;
+    }
+    .links a {
+      border: 1px solid var(--line);
+      background: #fff;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>本地优化验证</h1>
+    <p>用于部署前检查服务健康、版本信息、关键静态资源、缓存版本和安全提示。</p>
+  </header>
+  <main>
+    <section class="grid" id="summary"></section>
+    <div class="links">
+      <a href="/">打开首页</a>
+      <a href="/editor.html?v=20260508-org-tree-consistent">打开编辑器</a>
+      <a href="/special-board.html?reset_cache=1&v=20260508-org-tree-consistent">打开文件专项看板</a>
+      <a href="/api/health">查看健康接口</a>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>检查项</th>
+          <th>状态</th>
+          <th>结果</th>
+        </tr>
+      </thead>
+      <tbody id="checks"></tbody>
+    </table>
+  </main>
+  <script src="/version.js?v=20260508-org-tree-consistent"></script>
+  <script>
+    const checksEl = document.getElementById("checks");
+    const summaryEl = document.getElementById("summary");
+    const assets = [
+      ["/", "首页"],
+      ["/app.js?v=20260508-org-tree-consistent", "首页脚本"],
+      ["/editor.html?v=20260508-org-tree-consistent", "编辑器"],
+      ["/special-board.html?reset_cache=1&v=20260508-org-tree-consistent", "文件专项看板"],
+      ["/special-bridge.js?v=20260508-org-tree-consistent", "专项同步脚本"],
+      ["/sw.js?v=20260508-org-tree-consistent", "Service Worker"],
+      ["/manifest.webmanifest?v=20260508-org-tree-consistent", "PWA Manifest"],
+    ];
+
+    function statusLabel(level) {
+      const text = level === "ok" ? "通过" : level === "warn" ? "提醒" : "失败";
+      return `<span class="status ${level}">${text}</span>`;
+    }
+
+    function addCheck(name, level, detail) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${name}</td><td>${statusLabel(level)}</td><td>${detail}</td>`;
+      checksEl.appendChild(tr);
+    }
+
+    function addSummary(title, value, note) {
+      const div = document.createElement("div");
+      div.className = "panel";
+      div.innerHTML = `<strong>${title}</strong><div class="value">${value}</div><p>${note}</p>`;
+      summaryEl.appendChild(div);
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url, { credentials: "include", cache: "no-store" });
+      const data = await response.json();
+      return { response, data };
+    }
+
+    async function run() {
+      const version = window.SOP_APP_VERSION || "unknown";
+      addSummary("前端版本", version, "由 /version.js 提供");
+
+      try {
+        const { response, data } = await fetchJson("/api/build-info");
+        addCheck("构建信息接口", response.ok ? "ok" : "fail", `<code>${response.status}</code> ${data.service || ""}`);
+        addSummary("后端版本", data.version || "unknown", `存储：${data.storage || "unknown"}`);
+        addSummary("附件限制", `${Math.round((data.limits?.maxAttachmentSize || 0) / 1024 / 1024)} MB`, "仅允许 PDF 附件上传");
+        addCheck(
+          "默认密码治理",
+          data.security?.builtinInitialPasswords ? "warn" : "ok",
+          data.security?.builtinInitialPasswords
+            ? "当前未配置 INITIAL_ADMIN_PASSWORD / DEFAULT_DEPT_PASSWORD_PREFIX，初始账号会被标记为需重置密码。"
+            : "已使用环境变量覆盖初始密码策略。"
+        );
+      } catch (error) {
+        addCheck("构建信息接口", "fail", error.message || "请求失败");
+      }
+
+      try {
+        const { response, data } = await fetchJson("/api/health");
+        addCheck("健康接口", response.ok && data.ok ? "ok" : "fail", `<code>${response.status}</code> ${data.now || ""}`);
+      } catch (error) {
+        addCheck("健康接口", "fail", error.message || "请求失败");
+      }
+
+      for (const [url, name] of assets) {
+        try {
+          const response = await fetch(url, { cache: "no-store" });
+          addCheck(name, response.ok ? "ok" : "fail", `<a href="${url}">${url}</a> · HTTP ${response.status}`);
+        } catch (error) {
+          addCheck(name, "fail", error.message || "请求失败");
+        }
+      }
+    }
+
+    run();
+  </script>
+</body>
+</html>

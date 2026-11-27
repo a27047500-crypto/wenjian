@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI 助手</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #f0f2f5;
+      --sidebar: #ffffff;
+      --chat-bg: #f7f8fa;
+      --user-bubble: #1c64f2;
+      --ai-bubble: #ffffff;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #1c64f2;
+      --primary-hover: #1a56db;
+      --doc-bg: #eff6ff;
+      --doc-border: #bfdbfe;
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --warn-text: #92400e;
+      --radius: 12px;
+    }
+    html, body { height: 100%; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+
+    /* Layout */
+    #app { display: flex; flex-direction: column; height: 100vh; max-width: 860px; margin: 0 auto; background: var(--chat-bg); box-shadow: 0 0 24px rgba(0,0,0,0.08); }
+
+    /* Header */
+    #header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #1e3a5f; color: white; flex-shrink: 0; }
+    #header-title { font-size: 16px; font-weight: 700; flex: 1; }
+    #header-title span { font-size: 13px; font-weight: 400; opacity: 0.7; margin-left: 6px; }
+    .hbtn { border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.1); color: white; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
+    .hbtn:hover { background: rgba(255,255,255,0.2); }
+    .hbtn.active { background: rgba(255,220,80,0.3); border-color: rgba(255,220,80,0.6); }
+    #modelSelect { background: rgba(255,255,255,0.1); color: white; border: 1px solid rgba(255,255,255,0.25); border-radius: 8px; padding: 5px 8px; font-size: 12px; cursor: pointer; }
+    #modelSelect option { background: #1e3a5f; color: white; }
+
+    /* Doc context banner */
+    #docBanner { display: none; padding: 8px 14px; background: var(--doc-bg); border-bottom: 1px solid var(--doc-border); font-size: 12px; color: #1e40af; flex-shrink: 0; }
+    #docBanner.show { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #docBannerText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #docCharCount { font-size: 11px; color: #6b7280; white-space: nowrap; }
+    #docCharCount.warn { color: #b45309; font-weight: 600; }
+    #docBanner button { border: 1px solid var(--doc-border); background: white; color: #1e40af; border-radius: 6px; padding: 2px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+    #docBanner button:hover { background: #dbeafe; }
+    #fullDocBtn.active { background: #dbeafe; font-weight: 700; }
+
+    /* Config warning */
+    #configWarn { display: none; padding: 8px 14px; background: var(--warn-bg); border-bottom: 1px solid var(--warn-border); font-size: 12px; color: var(--warn-text); flex-shrink: 0; }
+    #configWarn.show { display: block; }
+
+    /* Messages */
+    #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { display: flex; gap: 8px; max-width: 100%; }
+    .msg.user { flex-direction: row-reverse; }
+    .msg-avatar { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; }
+    .msg.user .msg-avatar { background: var(--user-bubble); color: white; }
+    .msg.ai .msg-avatar { background: #e0e7ff; color: #3730a3; }
+    .msg-body { max-width: 78%; display: flex; flex-direction: column; gap: 4px; }
+    .msg.user .msg-body { align-items: flex-end; }
+    .bubble { padding: 10px 14px; border-radius: var(--radius); line-height: 1.65; font-size: 14px; word-break: break-word; }
+    .msg.user .bubble { background: var(--user-bubble); color: white; border-bottom-right-radius: 4px; }
+    .msg.ai .bubble { background: var(--ai-bubble); color: var(--text); border: 1px solid var(--border); border-bottom-left-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .bubble.streaming::after { content: "▌"; animation: blink 0.7s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    .msg-actions { display: flex; gap: 6px; }
+    .msg-action-btn { border: 1px solid var(--border); background: white; color: var(--muted); border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+    .msg-action-btn:hover { background: #f3f4f6; color: var(--text); }
+    .msg-action-btn.insert { color: var(--primary); border-color: var(--doc-border); background: var(--doc-bg); }
+    .msg-action-btn.insert:hover { background: #dbeafe; }
+
+    /* Markdown rendering in bubbles */
+    .bubble h1, .bubble h2, .bubble h3 { font-weight: 700; margin: 10px 0 4px; line-height: 1.3; }
+    .bubble h1 { font-size: 16px; } .bubble h2 { font-size: 15px; } .bubble h3 { font-size: 14px; }
+    .bubble p { margin: 4px 0; }
+    .bubble ul, .bubble ol { padding-left: 20px; margin: 4px 0; }
+    .bubble li { margin: 2px 0; }
+    .bubble code { background: #f3f4f6; color: #c0392b; padding: 1px 4px; border-radius: 4px; font-family: monospace; font-size: 13px; }
+    .msg.user .bubble code { background: rgba(255,255,255,0.2); color: #fef3c7; }
+    .bubble pre { background: #1e293b; color: #e2e8f0; border-radius: 8px; padding: 12px; overflow-x: auto; margin: 8px 0; }
+    .bubble pre code { background: none; color: inherit; padding: 0; font-size: 12px; }
+    .bubble strong { font-weight: 700; }
+    .bubble em { font-style: italic; }
+    .bubble hr { border: none; border-top: 1px solid var(--border); margin: 8px 0; }
+    .bubble blockquote { border-left: 3px solid #cbd5e1; padding-left: 10px; color: #64748b; margin: 4px 0; }
+    .bubble table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 13px; }
+    .bubble th, .bubble td { border: 1px solid #e5e7eb; padding: 6px 10px; text-align: left; }
+    .bubble th { background: #f9fafb; font-weight: 600; }
+
+    /* System / thinking messages */
+    .msg.system { justify-content: center; }
+    .msg.system .bubble { background: none; border: none; box-shadow: none; color: var(--muted); font-size: 12px; padding: 0; }
+
+    /* Quick actions */
+    #quickActions { padding: 0 16px 10px; display: flex; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+    .qa-btn { border: 1px solid var(--doc-border); background: var(--doc-bg); color: #1d4ed8; border-radius: 20px; padding: 5px 12px; font-size: 12px; cursor: pointer; transition: background 0.15s; white-space: nowrap; }
+    .qa-btn:hover { background: #dbeafe; }
+
+    /* Input area */
+    #inputArea { padding: 10px 14px 14px; border-top: 1px solid var(--border); background: white; flex-shrink: 0; }
+    #inputRow { display: flex; gap: 8px; align-items: flex-end; }
+    #userInput { flex: 1; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; resize: none; outline: none; min-height: 44px; max-height: 140px; overflow-y: auto; line-height: 1.5; transition: border-color 0.15s; }
+    #userInput:focus { border-color: var(--primary); }
+    #sendBtn { width: 42px; height: 42px; background: var(--primary); color: white; border: none; border-radius: 10px; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background 0.15s; }
+    #sendBtn:hover:not(:disabled) { background: var(--primary-hover); }
+    #sendBtn:disabled { background: #9ca3af; cursor: not-allowed; }
+    #stopBtn { display: none; width: 42px; height: 42px; background: #ef4444; color: white; border: none; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 700; flex-shrink: 0; transition: background 0.15s; }
+    #stopBtn:hover { background: #dc2626; }
+    #inputHint { font-size: 11px; color: var(--muted); margin-top: 5px; text-align: right; }
+
+    /* Thinking block */
+    .thinking-block { background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 12px; color: #64748b; }
+    .thinking-block summary { cursor: pointer; font-weight: 600; color: #475569; }
+
+    /* Scrollbar */
+    #messages::-webkit-scrollbar { width: 5px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 3px; }
+    html.embedded, html.embedded body { background: transparent; }
+    html.embedded #app {
+      width: 100%;
+      max-width: none;
+      height: 100vh;
+      margin: 0;
+      box-shadow: none;
+      border-radius: 0;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- Header -->
+  <div id="header">
+    <div id="header-title">🤖 AI 助手<span>由 DeepSeek 提供支持</span></div>
+    <select id="modelSelect">
+      <option value="deepseek-chat">deepseek-chat</option>
+      <option value="deepseek-reasoner">deepseek-reasoner</option>
+    </select>
+    <button class="hbtn" id="grabBtn">📄 抓取文档</button>
+    <button class="hbtn" id="writeGuideBtn" title="启用写作规范提示词">📐 写作规范</button>
+    <button class="hbtn" id="clearBtn" title="清空对话">清空</button>
+  </div>
+
+  <!-- Document context banner -->
+  <div id="docBanner">
+    <span>📄</span>
+    <span id="docBannerText"></span>
+    <span id="docCharCount"></span>
+    <button id="fullDocBtn" title="切换全文/摘要模式">全文</button>
+    <button id="releaseDocBtn">解除文档</button>
+  </div>
+
+  <!-- Config warning -->
+  <div id="configWarn" class="show"></div>
+
+  <!-- Messages -->
+  <div id="messages">
+    <div class="msg system"><div class="bubble">你好！我是 AI 助手。点击「抓取文档」可以让我分析你正在编辑的文件，或直接向我提问。</div></div>
+  </div>
+
+  <!-- Quick action buttons -->
+  <div id="quickActions"></div>
+
+  <!-- Input area -->
+  <div id="inputArea">
+    <div id="inputRow">
+      <textarea id="userInput" rows="1" placeholder="输入消息，Shift+Enter 换行，Enter 发送..."></textarea>
+      <button id="sendBtn" title="发送">➤</button>
+      <button id="stopBtn" title="停止">■</button>
+    </div>
+    <div id="inputHint">模型：<span id="currentModel">deepseek-chat</span></div>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let conversationHistory = [];  // { role, content }[]
+  let docContext = null;         // { title, docNo, department, templateKey, text }
+  let streamController = null;   // AbortController for current stream
+  let isStreaming = false;
+  let writeGuideEnabled = false;
+  let fullDocMode = false;        // send full document text vs. first 8000 chars
+
+  const DOC_LIMIT_DEFAULT = 8000;   // chars in truncation mode
+  const DOC_LIMIT_FULL = 80000;     // chars in full-doc mode (covers ~40K word docs)
+
+  const WRITE_GUIDE_PROMPT = `\n\n---\n请按"真实业务流程 + 风险控制节点 + 职责边界 + 记录闭环"的逻辑编写体系文件，不要只按标准条款堆砌内容。\n\n编写前请先完成以下判断：\n1. 判断文件类型：制度、程序、作业指导书、技术规范、表单说明中的哪一类；\n2. 明确控制对象、控制目标和主要风险；\n3. 划定适用范围和不适用边界；\n4. 还原企业真实业务流程，确认谁发起、谁执行、谁确认、谁监督、谁批准、谁归档；\n5. 识别关键控制节点、放行条件、停用条件和异常场景；\n6. 对容易混淆的概念先定义边界。\n\n正文编写要求：\n1. 目的：写清控制目标和要防止的失控风险；\n2. 适用范围：写清适用对象、场景和排除项；\n3. 定义：只定义影响执行和判断边界的术语；\n4. 职责：拆分为发起、执行、确认、监督、批准等角色；\n5. 流程：按真实业务顺序展开，不按条款顺序拼接；\n6. 工作内容：每个步骤必须写清输入、输入要求、活动、执行角色、记录、输出、输出要求；\n7. 异常处理：必须覆盖不合格、超期、变更、争议、停用、报废、追溯等场景；\n8. 支持性文件：与上位、平行、下位文件建立接口；\n9. 记录存档：与正文动作逐项对应；\n10. 附件：提供样例、判定表、标签样式、流程图、模板等落地工具。\n\n写完后请按以下标准自检：\n1. 是否符合企业真实流程；\n2. 是否职责清晰；\n3. 是否具备可执行性；\n4. 是否具备可审核性；\n5. 是否具备异常闭环；\n6. 是否能通过记录实现追溯；\n7. 是否避免了概念混淆和职责重叠；\n8. 是否存在只适合审核、不适合执行的空话。`;
+
+  const CHAT_ENDPOINT = '/api/ai/chat';
+  const CONFIG_ENDPOINT = '/api/ai/config';
+  const SNAPSHOT_REQ = 'sop-ai-request-snapshot';
+  const SNAPSHOT_RES = 'sop-ai-snapshot';
+  const INSERT_TYPE = 'sop-ai-insert-text';
+  const IS_EMBEDDED = new URLSearchParams(location.search).get('embed') === '1' || window.parent !== window;
+
+  if (IS_EMBEDDED) {
+    document.documentElement.classList.add('embedded');
+  }
+
+  function getEditorHost() {
+    if (IS_EMBEDDED && window.parent && window.parent !== window) return window.parent;
+    if (window.opener && !window.opener.closed) return window.opener;
+    return null;
+  }
+
+  function postToEditor(message) {
+    const host = getEditorHost();
+    if (!host) return false;
+    host.postMessage(message, '*');
+    return true;
+  }
+
+  // ── DOM refs ───────────────────────────────────────────────────────────────
+  const $messages = document.getElementById('messages');
+  const $input = document.getElementById('userInput');
+  const $sendBtn = document.getElementById('sendBtn');
+  const $stopBtn = document.getElementById('stopBtn');
+  const $docBanner = document.getElementById('docBanner');
+  const $docBannerText = document.getElementById('docBannerText');
+  const $configWarn = document.getElementById('configWarn');
+  const $modelSelect = document.getElementById('modelSelect');
+  const $currentModel = document.getElementById('currentModel');
+  const $quickActions = document.getElementById('quickActions');
+
+  $modelSelect.addEventListener('change', () => { $currentModel.textContent = $modelSelect.value; });
+
+  // ── Markdown renderer (simple) ─────────────────────────────────────────────
+  function renderMarkdown(text) {
+    let html = text
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      // Code blocks
+      .replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) =>
+        `<pre><code>${code.trim()}</code></pre>`)
+      // Inline code
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      // Bold
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // Italic
+      .replace(/\*(.+?)\*/g, '<em>$1</em>')
+      // Headings
+      .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+      .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+      .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+      // Blockquote
+      .replace(/^> (.+)$/gm, '<blockquote>$1</blockquote>')
+      // Horizontal rule
+      .replace(/^---+$/gm, '<hr>')
+      // Tables (basic)
+      .replace(/^\|(.+)\|$/gm, (line) => {
+        const cells = line.split('|').slice(1, -1).map(c => c.trim());
+        return '<tr>' + cells.map(c => `<td>${c}</td>`).join('') + '</tr>';
+      })
+      // Unordered list
+      .replace(/^[*\-] (.+)$/gm, '<li>$1</li>')
+      .replace(/(<li>.*<\/li>\n?)+/g, m => `<ul>${m}</ul>`)
+      // Ordered list
+      .replace(/^\d+\. (.+)$/gm, '<li>$1</li>')
+      // Line breaks & paragraphs
+      .replace(/\n\n/g, '</p><p>')
+      .replace(/\n/g, '<br>');
+    // Wrap in p if no block elements
+    if (!html.match(/^<(h[1-3]|ul|ol|pre|blockquote|hr|table)/)) {
+      html = '<p>' + html + '</p>';
+    }
+    return html;
+  }
+
+  // ── Message rendering ──────────────────────────────────────────────────────
+  function addMessage(role, content, streaming = false) {
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+
+    if (role === 'system') {
+      div.innerHTML = `<div class="bubble">${content}</div>`;
+      $messages.appendChild(div);
+      scrollBottom();
+      return div;
+    }
+
+    const avatarText = role === 'user' ? '我' : 'AI';
+    const bodyDiv = document.createElement('div');
+    bodyDiv.className = 'msg-body';
+
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble' + (streaming ? ' streaming' : '');
+    if (role === 'ai') {
+      bubble.innerHTML = renderMarkdown(content || '');
+    } else {
+      bubble.textContent = content;
+    }
+
+    bodyDiv.appendChild(bubble);
+
+    if (role === 'ai' && !streaming) {
+      const actions = document.createElement('div');
+      actions.className = 'msg-actions';
+      actions.innerHTML = `
+        <button class="msg-action-btn" onclick="copyText(this)">复制</button>
+        <button class="msg-action-btn insert" onclick="insertToEditor(this)">插入到编辑器</button>`;
+      bubble._rawText = content;
+      bodyDiv.appendChild(actions);
+    }
+
+    div.innerHTML = `<div class="msg-avatar">${avatarText}</div>`;
+    div.appendChild(bodyDiv);
+    $messages.appendChild(div);
+    scrollBottom();
+    return div;
+  }
+
+  function updateStreamBubble(msgDiv, content, done = false) {
+    const bubble = msgDiv.querySelector('.bubble');
+    if (!bubble) return;
+    bubble.innerHTML = renderMarkdown(content || '');
+    if (done) {
+      bubble.classList.remove('streaming');
+      bubble._rawText = content;
+      const bodyDiv = msgDiv.querySelector('.msg-body');
+      const actions = document.createElement('div');
+      actions.className = 'msg-actions';
+      actions.innerHTML = `
+        <button class="msg-action-btn" onclick="copyText(this)">复制</button>
+        <button class="msg-action-btn insert" onclick="insertToEditor(this)">插入到编辑器</button>`;
+      bodyDiv.appendChild(actions);
+    }
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    $messages.scrollTop = $messages.scrollHeight;
+  }
+
+  // ── Copy & Insert ──────────────────────────────────────────────────────────
+  function copyText(btn) {
+    const bubble = btn.closest('.msg-body').querySelector('.bubble');
+    const text = bubble._rawText || bubble.innerText || '';
+    navigator.clipboard.writeText(text).catch(() => {});
+    btn.textContent = '已复制';
+    setTimeout(() => { btn.textContent = '复制'; }, 1500);
+  }
+
+  function insertToEditor(btn) {
+    const bubble = btn.closest('.msg-body').querySelector('.bubble');
+    const text = bubble._rawText || bubble.innerText || '';
+    if (!text) return;
+    if (!postToEditor({ type: INSERT_TYPE, payload: { text } })) {
+      addMessage('system', '未检测到编辑器窗口，请从编辑器打开 AI 助手');
+      return;
+    }
+    btn.textContent = '已发送';
+    setTimeout(() => { btn.textContent = '插入到编辑器'; }, 1500);
+  }
+
+  // ── Document context ───────────────────────────────────────────────────────
+  const $docCharCount = document.getElementById('docCharCount');
+  const $fullDocBtn = document.getElementById('fullDocBtn');
+
+  function updateDocBanner() {
+    if (!docContext) return;
+    const total = (docContext.text || '').length;
+    const limit = fullDocMode ? DOC_LIMIT_FULL : DOC_LIMIT_DEFAULT;
+    const sending = Math.min(total, limit);
+    const truncated = total > limit;
+    const label = [docContext.title, docContext.department].filter(Boolean).join(' · ') || '文档';
+    $docBannerText.textContent = `📄 已加载：${label}`;
+    if (total === 0) {
+      $docCharCount.textContent = '';
+    } else if (truncated) {
+      $docCharCount.textContent = `发送前${sending.toLocaleString()}字 / 共${total.toLocaleString()}字`;
+      $docCharCount.className = 'warn';
+    } else {
+      $docCharCount.textContent = `共${total.toLocaleString()}字，全部发送`;
+      $docCharCount.className = '';
+    }
+    $fullDocBtn.classList.toggle('active', fullDocMode);
+    $fullDocBtn.title = fullDocMode ? '当前：全文模式（点击切换为摘要）' : '当前：仅前8000字（点击切换为全文）';
+  }
+
+  function setDocContext(snapshot) {
+    docContext = snapshot;
+    $docBanner.classList.add('show');
+    updateDocBanner();
+    updateQuickActions();
+    const label = [snapshot.title, snapshot.department].filter(Boolean).join(' · ') || '文档';
+    const total = (snapshot.text || '').length;
+    const hint = total > DOC_LIMIT_DEFAULT && !fullDocMode
+      ? `（文档共${total.toLocaleString()}字，当前仅发送前${DOC_LIMIT_DEFAULT}字，可点击「全文」按钮切换全文模式）`
+      : '';
+    addMessage('system', `✅ 已抓取文档「${label}」，可以开始分析或提问${hint}`);
+  }
+
+  function releaseDoc() {
+    docContext = null;
+    $docBanner.classList.remove('show');
+    $docCharCount.textContent = '';
+    updateQuickActions();
+    addMessage('system', '已解除文档关联');
+  }
+
+  function buildSystemPrompt() {
+    const guide = writeGuideEnabled ? WRITE_GUIDE_PROMPT : '';
+    if (!docContext || !docContext.text) {
+      return '你是专业的企业文件助手，擅长SOP流程分析和写作，请用中文回应。' + guide;
+    }
+    const info = [
+      docContext.title && `标题：${docContext.title}`,
+      docContext.docNo && `文号：${docContext.docNo}`,
+      docContext.department && `部门：${docContext.department}`,
+      docContext.templateKey && `模板：${docContext.templateKey}`,
+    ].filter(Boolean).join('\n');
+    const limit = fullDocMode ? DOC_LIMIT_FULL : DOC_LIMIT_DEFAULT;
+    const text = docContext.text.slice(0, limit);
+    const truncNote = docContext.text.length > limit
+      ? `\n\n[注：文档共${docContext.text.length}字，受上下文限制仅展示前${limit}字]`
+      : '';
+    return `你是专业的SOP文件助手，用中文回应。\n\n用户正在编辑的文件：\n${info}\n\n文件正文：\n${text}${truncNote}` + guide;
+  }
+
+  // ── Quick actions ──────────────────────────────────────────────────────────
+  function updateQuickActions() {
+    if (docContext) {
+      $quickActions.innerHTML = `
+        <button class="qa-btn" onclick="quickSend('请审阅此文件，指出主要问题和改进建议')">📋 审阅文件</button>
+        <button class="qa-btn" onclick="quickSend('请总结此文件的核心要点')">📌 总结要点</button>
+        <button class="qa-btn" onclick="quickSend('请指出此文件中的高风险缺陷或逻辑漏洞')">⚠️ 风险分析</button>
+        <button class="qa-btn" onclick="quickSend('请帮我优化此文件的表达，使其更规范专业')">✍️ 优化表达</button>`;
+    } else {
+      $quickActions.innerHTML = `
+        <button class="qa-btn" onclick="document.getElementById('grabBtn').click()">📄 先抓取文档</button>
+        <button class="qa-btn" onclick="quickSend('帮我写一份SOP流程文件大纲')">📝 写SOP大纲</button>`;
+    }
+  }
+
+  function quickSend(text) {
+    $input.value = text;
+    sendMessage();
+  }
+
+  // ── Grab document ──────────────────────────────────────────────────────────
+  function grabDoc() {
+    if (!postToEditor({ type: SNAPSHOT_REQ })) {
+      addMessage('system', '未检测到编辑器窗口，请从编辑器工具栏点击「AI 助手」打开');
+      return;
+    }
+    addMessage('system', '正在从编辑器抓取文档...');
+  }
+
+  window.addEventListener('message', (event) => {
+    if (!event.data || typeof event.data !== 'object') return;
+    if (event.data.type === SNAPSHOT_RES) {
+      const snap = event.data.payload || {};
+      if (snap.text && snap.text.length > 10) {
+        setDocContext(snap);
+      } else {
+        addMessage('system', '文档内容为空，请先在编辑器中打开文件');
+      }
+    }
+  });
+
+  // ── Send message ───────────────────────────────────────────────────────────
+  async function sendMessage() {
+    const text = $input.value.trim();
+    if (!text || isStreaming) return;
+    $input.value = '';
+    autoResizeInput();
+
+    addMessage('user', text);
+
+    const messages = [
+      { role: 'system', content: buildSystemPrompt() },
+      ...conversationHistory,
+      { role: 'user', content: text },
+    ];
+    conversationHistory.push({ role: 'user', content: text });
+
+    setStreaming(true);
+    const aiMsgDiv = addMessage('ai', '', true);
+    let fullContent = '';
+    let thinkingContent = '';
+    let inThinking = false;
+
+    try {
+      streamController = new AbortController();
+      const response = await fetch(CHAT_ENDPOINT, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, model: $modelSelect.value }),
+        signal: streamController.signal,
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        updateStreamBubble(aiMsgDiv, `❌ ${err.error || '请求失败'}`, true);
+        setStreaming(false);
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const data = line.slice(6).trim();
+          if (data === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(data);
+            if (parsed.error) { fullContent += `\n\n❌ ${parsed.error?.message || String(parsed.error)}`; break; }
+            const delta = parsed.choices?.[0]?.delta;
+            if (delta?.reasoning_content) {
+              thinkingContent += delta.reasoning_content;
+            }
+            if (delta?.content) {
+              fullContent += delta.content;
+            }
+            // Show thinking prefix if available
+            const display = thinkingContent
+              ? `<details class="thinking-block"><summary>思考过程</summary>${renderMarkdown(thinkingContent)}</details>${renderMarkdown(fullContent)}`
+              : renderMarkdown(fullContent);
+            const bubble = aiMsgDiv.querySelector('.bubble');
+            if (bubble) bubble.innerHTML = display;
+            scrollBottom();
+          } catch (_) {}
+        }
+      }
+
+      // Finalize
+      if (!fullContent) {
+        fullContent = '⚠️ 模型本次返回空内容，请切换为 deepseek-reasoner 模型或缩短文档正文后重试。';
+      }
+      const bubble = aiMsgDiv.querySelector('.bubble');
+      if (bubble) {
+        bubble.innerHTML = renderMarkdown(fullContent);
+        bubble._rawText = fullContent;
+        bubble.classList.remove('streaming');
+        const bodyDiv = aiMsgDiv.querySelector('.msg-body');
+        const actions = document.createElement('div');
+        actions.className = 'msg-actions';
+        actions.innerHTML = `
+          <button class="msg-action-btn" onclick="copyText(this)">复制</button>
+          <button class="msg-action-btn insert" onclick="insertToEditor(this)">插入到编辑器</button>`;
+        bodyDiv.appendChild(actions);
+      }
+      conversationHistory.push({ role: 'assistant', content: fullContent });
+
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        updateStreamBubble(aiMsgDiv, `❌ ${err.message || '连接失败'}`, true);
+      } else {
+        const bubble = aiMsgDiv.querySelector('.bubble');
+        if (bubble) { bubble.classList.remove('streaming'); bubble._rawText = fullContent; }
+        conversationHistory.push({ role: 'assistant', content: fullContent });
+      }
+    } finally {
+      setStreaming(false);
+    }
+  }
+
+  function stopStream() {
+    if (streamController) { streamController.abort(); streamController = null; }
+  }
+
+  function setStreaming(v) {
+    isStreaming = v;
+    $sendBtn.style.display = v ? 'none' : 'flex';
+    $stopBtn.style.display = v ? 'flex' : 'none';
+    $input.disabled = v;
+  }
+
+  // ── Input auto-resize ──────────────────────────────────────────────────────
+  function autoResizeInput() {
+    $input.style.height = 'auto';
+    $input.style.height = Math.min($input.scrollHeight, 140) + 'px';
+  }
+
+  $input.addEventListener('input', autoResizeInput);
+  $input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+
+  // ── Button events ──────────────────────────────────────────────────────────
+  $sendBtn.addEventListener('click', sendMessage);
+  $stopBtn.addEventListener('click', stopStream);
+  document.getElementById('grabBtn').addEventListener('click', grabDoc);
+  document.getElementById('writeGuideBtn').addEventListener('click', () => {
+    writeGuideEnabled = !writeGuideEnabled;
+    const btn = document.getElementById('writeGuideBtn');
+    btn.classList.toggle('active', writeGuideEnabled);
+    addMessage('system', writeGuideEnabled
+      ? '✅ 写作规范已启用：AI 将按真实业务流程+风险控制节点+职责边界+记录闭环的逻辑回答'
+      : '写作规范已关闭');
+  });
+  document.getElementById('clearBtn').addEventListener('click', () => {
+    conversationHistory = [];
+    $messages.innerHTML = '<div class="msg system"><div class="bubble">对话已清空。</div></div>';
+    addMessage('system', '你好！我是 AI 助手。点击「抓取文档」可以让我分析你正在编辑的文件，或直接向我提问。');
+  });
+  document.getElementById('releaseDocBtn').addEventListener('click', releaseDoc);
+  $fullDocBtn.addEventListener('click', () => {
+    fullDocMode = !fullDocMode;
+    updateDocBanner();
+    if (docContext) {
+      addMessage('system', fullDocMode
+        ? `✅ 已切换为全文模式，将发送完整文档（共${(docContext.text||'').length.toLocaleString()}字），建议使用 deepseek-reasoner`
+        : `已切换为摘要模式，仅发送前${DOC_LIMIT_DEFAULT}字`);
+    }
+  });
+
+  // ── Init ───────────────────────────────────────────────────────────────────
+  async function init() {
+    updateQuickActions();
+    try {
+      const resp = await fetch(CONFIG_ENDPOINT, { credentials: 'include' });
+      const data = await resp.json().catch(() => ({}));
+      const cfg = data.config || {};
+      if (!cfg.enabled) {
+        $configWarn.textContent = 'AI 功能已关闭，请联系管理员开启。';
+        $configWarn.classList.add('show');
+      } else if (!cfg.configured) {
+        $configWarn.textContent = '⚠️ 服务端未配置 DEEPSEEK_API_KEY，请联系管理员在服务器设置环境变量。';
+        $configWarn.classList.add('show');
+      } else {
+        $configWarn.classList.remove('show');
+      }
+      if (cfg.defaultModel) $modelSelect.value = cfg.defaultModel;
+      $currentModel.textContent = $modelSelect.value;
+    } catch (_) {}
+
+    // Auto-grab if opened from editor
+    if (getEditorHost()) {
+      setTimeout(grabDoc, 300);
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>

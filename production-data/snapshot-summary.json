@@ -1,0 +1,47 @@
+{
+  "filesSource": 4768,
+  "redactionAffectedCount": 19,
+  "publicDataCountWithinArchive": 4766,
+  "plaintextSupplements": 2,
+  "encryptedOriginals": 19,
+  "archiveSha256": "eb05e3906cd804f6f6c28c68bc16ae334d5769b03a8ebd23c80a40d6e2c124ab",
+  "sections": [
+    "(root)",
+    "editor-recovery",
+    "docx",
+    "account-avatars",
+    "editor-drafts",
+    "documents",
+    "metadata",
+    "attachments",
+    "special-board-depts",
+    "history",
+    "special-board-attachments"
+  ],
+  "redactions": {
+    "email": 19,
+    "phone": 62,
+    "bank": 26
+  },
+  "limitations": {
+    "binaryNoOcr": 38,
+    "pdfWithSparseTextPage": 191,
+    "officeWithNonXmlContents": 53,
+    "pdfTextUnavailable": 4,
+    "recordsContainingInlineMedia": 3315
+  },
+  "media": {
+    "unique": 481,
+    "JPEG": 99,
+    "PNG": 382,
+    "emailRegexMatches": 5,
+    "matchesExaminedInCompressedPixelPayload": 5
+  },
+  "excludedSecrets": [
+    "Passwords and authentication verifiers",
+    "runtime configuration secrets",
+    "dingding webhook secrets",
+    "access sessions",
+    "deployment environment"
+  ]
+}

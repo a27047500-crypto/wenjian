@@ -1,0 +1,630 @@
+{
+  "templates": {
+    "standard-sipoc": "模板 1 · 流程型",
+    "core-fixed": "模板 2 · 制度类",
+    "fully-flexible": "模板 3 · 全可调整"
+  },
+  "versions": [
+    {
+      "version": "格式 v8",
+      "title": "V34 编辑器已采用的模板格式",
+      "changes": [
+        "正式快照已具备 Word 表格和正文识别、表格列调整及正文插入位置恢复。",
+        "可保存批注草稿和原文锚点；重新打开文件时恢复原模板规则。"
+      ],
+      "templates": {
+        "standard-sipoc": "保留 SIPOC 表的逻辑列，支持导入流程图与流程表。",
+        "core-fixed": "制度正文可按光标位置插入内容，导入时按章节识别表格与正文。",
+        "fully-flexible": "可插入和调整自定义章节、表格及流程图。"
+      },
+      "source": "9 月 10 日的 V34 正式发布记录和 11 月 29 日的正式运行快照；与三种模板的服务器草稿交叉核对。",
+      "releaseLabel": "V34 · 正式包内可追溯至 20260807-v34-10 和 20260809-rowspan-grid-fix 两个构建标记"
+    },
+    {
+      "version": "格式 v7",
+      "title": "V30 编辑器 · 分支草稿与会签",
+      "changes": [
+        "分支草稿可以保存到服务器，并支持恢复。",
+        "文件可发起修订；可按需要插入和移除会签模块，调整矩阵表的行列。"
+      ],
+      "templates": {
+        "standard-sipoc": "可将流程文档存为分支草稿，恢复后继续编制。",
+        "core-fixed": "共用分支草稿、会签及矩阵表工具，并保留制度模板的固定章节规则。",
+        "fully-flexible": "保留可调整的章节结构，可恢复分支草稿并按需插入会签。"
+      },
+      "source": "7 月 30 日稳定版 V30 快照内的格式常量和三种模板规则，并与正式服务器 v7 流程型草稿互证。"
+    },
+    {
+      "version": "格式 v6",
+      "title": "三种模板的基础结构",
+      "changes": [
+        "封面、修订履历、目录等模块按模板规则组织。"
+      ],
+      "templates": {
+        "standard-sipoc": "提供流程图和 SIPOC 工作内容表，按流程步骤填写输入、输出及责任角色。",
+        "core-fixed": "目的、范围、职责、记录等基础模块受模板规则保护，正文可扩展。",
+        "fully-flexible": "保留封面、目录、修订与会签骨架，其他章节可自行插入或删除。"
+      },
+      "source": "6 月 25 日正式运行快照内的 editor.html 模板常量与三种模式定义。"
+    }
+  ],
+  "maintenance": [
+    {
+      "date": "2026-12-04",
+      "title": "职责表增删行",
+      "changes": [
+        "修复职责表增删行后，嵌套表格的首行重新出现圆点或操作按钮的问题。"
+      ],
+      "source": "resp-header-rootcause-20261204",
+      "releaseLabel": "V34 · editor-v34.html · a095ac3f37"
+    },
+    {
+      "date": "2026-12-04",
+      "title": "职责表首行",
+      "changes": [
+        "打开文件时清理职责表表头中多出的圆点和行操作按钮。"
+      ],
+      "source": "resp-header-bullet-20261204",
+      "releaseLabel": "V34 · editor-v34.html · 2ed0a85b37"
+    },
+    {
+      "date": "2026-12-02",
+      "title": "编辑界面字体",
+      "changes": [
+        "Mac 的平台界面优先使用苹方，Windows 使用鸿蒙字体；编辑器的工具栏与批注界面同步更新。"
+      ],
+      "source": "font-pingfang-harmony-20261202",
+      "releaseLabel": "V34 · editor-v34.html · 58fe7b2c90"
+    },
+    {
+      "date": "2026-12-02",
+      "title": "流程图尺寸与空白页",
+      "changes": [
+        "流程图在当前页空间不足时正常换页，减少调整图片后产生的额外空页。"
+      ],
+      "source": "flowchart-fix2-20261202",
+      "appliesTo": [
+        "standard-sipoc",
+        "fully-flexible"
+      ],
+      "byTemplate": {
+        "standard-sipoc": [
+          "自带流程图按标题、容器和内边距计算可用高度。"
+        ],
+        "fully-flexible": [
+          "插入的流程图在调整横向图片后可随标题排版。"
+        ]
+      },
+      "releaseLabel": "V34 · editor-v34.html · a5e47fa792"
+    },
+    {
+      "date": "2026-12-02",
+      "title": "流程图与封面",
+      "changes": [
+        "限制流程图画布的页内高度；固定封面 Logo，封面公司名称默认加粗。"
+      ],
+      "source": "flowchart-logo-20261202",
+      "releaseLabel": "V34 · editor-v34.html · 305588e662"
+    },
+    {
+      "date": "2026-12-02",
+      "title": "只读显示与字号",
+      "changes": [
+        "修复只读正文黄底、字号、表边距和目录页码；支持定位、逐处或统一调整异常字号，提交或审核时可选择继续。"
+      ],
+      "source": "readonly-sizecheck-20261202",
+      "releaseLabel": "V34 · editor-v34.html · 310fdfd0cd"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "长文档分页提速",
+      "changes": [
+        "减少重复分页和页满检测；修复长文档后段内容堆叠与标题孤立的问题。"
+      ],
+      "source": "long-doc-perf-20261201",
+      "releaseLabel": "V34 · editor-v34.html · b7f0e894dd"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "分页安全余量",
+      "changes": [
+        "为不同系统的行高差预留页底空间，修复以 100% 比例查看时表格越过页底。"
+      ],
+      "source": "pagination-safety-20261201",
+      "releaseLabel": "V34 · editor-v34.html · 91c6ddc338"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "表格框线与缩放",
+      "changes": [
+        "编辑时可滚动查看放大后越过页底的内容；PDF 表格边线采用像素对齐的统一描边。"
+      ],
+      "source": "ui-polish-20261201",
+      "releaseLabel": "V34 · editor-v34.html · 9bc3adafa7"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "批注连线和 PDF 字重",
+      "changes": [
+        "将引线接到批注卡片最终位置，补齐副标题、富文本及序号在 Windows 导出时缺失的加粗。"
+      ],
+      "source": "print-bold-leader-20261201",
+      "releaseLabel": "V34 · editor-v34.html · 4eda2c7533"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "打印中的宋体加粗",
+      "changes": [
+        "在 Windows 打印和导出 PDF 前补偿宋体、仿宋和楷体缺少的粗体字形。"
+      ],
+      "source": "print-bold-20261201",
+      "releaseLabel": "V34 · editor-v34.html · 84a9de24ab"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "批注缩放和页底文字",
+      "changes": [
+        "页边批注随正文缩放。修复页底文字被遮挡的问题，去除 PDF 批注文字的背景底色。"
+      ],
+      "source": "comment-zoom-pagefix-20261201",
+      "releaseLabel": "V34 · editor-v34.html · c80fc5e98f"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "页边批注",
+      "changes": [
+        "正文旁显示批注卡片，使用连线定位对应选区，更新编辑器顶部操作按钮。"
+      ],
+      "source": "comment-margin-20261201",
+      "releaseLabel": "V34 · editor-v34.html · e498517592"
+    },
+    {
+      "date": "2026-12-01",
+      "title": "表格粘贴和编辑晃动",
+      "changes": [
+        "修复多单元格粘贴与编辑时页面晃动，可移除空白流程图框。"
+      ],
+      "source": "editor-jitter-paste-20261130",
+      "releaseLabel": "V34 · editor-v34.html · 7a61aeb994"
+    },
+    {
+      "date": "2026-11-29",
+      "title": "模板工具栏",
+      "changes": [
+        "工具栏内容随窗口宽度重新排布，窄屏下也可以访问完整的编辑操作。"
+      ],
+      "source": "editor-toolbar-20261129-v1",
+      "releaseLabel": "editor-toolbar-20261129-v1"
+    },
+    {
+      "date": "2026-11-27",
+      "title": "V34 编辑器 · 连续滚动",
+      "changes": [
+        "滚动时合并浮动工具栏的位置更新，保留窄屏底部停靠，减少长文件编辑时的卡顿。"
+      ],
+      "source": "20261127-scroll",
+      "releaseLabel": "20261127-scroll"
+    },
+    {
+      "date": "2026-11-24",
+      "title": "横向附页与流程归并",
+      "changes": [
+        "可将独立横向流程图归入上一流程，保留原图、图注、活动表和后续章号。新图可先建横向附页再上传。"
+      ],
+      "source": "20261124-pcb-flow-template-v2",
+      "releaseLabel": "20261124-pcb-flow-template-v2"
+    },
+    {
+      "date": "2026-11-24",
+      "title": "流程图横向附页",
+      "changes": [
+        "可把流程图单独横排并保留所属流程章节。"
+      ],
+      "source": "20261124-pcb-flow-template-v1",
+      "releaseLabel": "20261124-pcb-flow-template-v1"
+    },
+    {
+      "date": "2026-11-24",
+      "title": "批注定位与表格拖选",
+      "changes": [
+        "连续加删批注时保持原页位置。切换标签页或释放鼠标后，表格拖选会停止自动滚动。"
+      ],
+      "source": "20261124-pcb-comment-scroll-v1",
+      "releaseLabel": "20261124-pcb-comment-scroll-v1"
+    },
+    {
+      "date": "2026-11-24",
+      "title": "导入表格的单元格批注",
+      "changes": [
+        "在导入、嵌套或分页显示的表格中，对同一格的文字添加批注，保存重开后可定位原文；只读权限和跨格边界保持生效。"
+      ],
+      "source": "20261124-comment-cell-v1",
+      "releaseLabel": "20261124-comment-cell-v1"
+    },
+    {
+      "date": "2026-11-23",
+      "title": "同向章节连续排版",
+      "changes": [
+        "旧模板中相邻的同方向普通章节可接续使用上一页剩余空间，显式设置的独立分页依然有效。"
+      ],
+      "source": "20261123-section-flow-v1",
+      "appliesTo": [
+        "fully-flexible"
+      ],
+      "releaseLabel": "20261123-section-flow-v1"
+    },
+    {
+      "date": "2026-11-21",
+      "title": "删除模块后的分页与目录",
+      "changes": [
+        "删除改变过纸张方向的章节后正文自动接排；重开旧文档时去除遗留自动空页，保留手工分页和目录文字。"
+      ],
+      "source": "20261121-module-page-v1",
+      "releaseLabel": "20261121-module-page-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "跨页合并表格与文字底色",
+      "changes": [
+        "跨页长表保存时保持合并格、嵌套子表和后续文字。复制普通文字时区分作者高亮和编辑器选区底色。"
+      ],
+      "source": "20261119-document-grid-v1",
+      "releaseLabel": "20261119-document-grid-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "页边批注",
+      "changes": [
+        "批注编号沿正文左侧排列，点击定位对应意见；正文中的空格、手工换行和打印排版得以保留。"
+      ],
+      "source": "20261119-comment-marker-layout-v1",
+      "releaseLabel": "20261119-comment-marker-layout-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "流程图粘贴与缩放",
+      "changes": [
+        "在流程图位置直接粘贴图片、拖动或缩放。删除横向流程图章节后，前后正文接排并保留手工分页。"
+      ],
+      "source": "20261119-flow-delete-rejoin-v1",
+      "releaseLabel": "20261119-flow-delete-rejoin-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "正文编号与编辑工具",
+      "changes": [
+        "多级正文编号从正确章号衔接，调整字体、颜色、高亮后输入位置保持在当前光标。",
+        "修正公式编辑、恢复区和跨模板 JSON 撤销。"
+      ],
+      "source": "20261119-editor-tools-fix-v1",
+      "byTemplate": {
+        "core-fixed": [
+          "制度类固定章节可单独删除后来插入的子表。"
+        ]
+      },
+      "releaseLabel": "20261119-editor-tools-fix-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "表格沿用模板样式",
+      "changes": [
+        "新粘贴的普通表格采用模板格线和表头样式，长表后插入的新段落或模块接在完整表格后。"
+      ],
+      "source": "20261119-table-border-module-v1",
+      "releaseLabel": "20261119-table-border-module-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "粘贴及调整跨页表格",
+      "changes": [
+        "粘贴 Word、Excel 或网页的表格后可继续编辑，保留合并关系和文字格式。",
+        "可拖动列宽行高，跨页连续删行按当前行生效。"
+      ],
+      "source": "20261119-table-paste-v1",
+      "releaseLabel": "20261119-table-paste-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "列表和标签页显示模板编号",
+      "changes": [
+        "文件中心、文件任务和编辑器标签统一显示模板1、模板2、模板3；列表同类信息列等宽。"
+      ],
+      "source": "20261119-template-numbers-v1",
+      "releaseLabel": "20261119-template-numbers-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "从文件入口识别模板",
+      "changes": [
+        "文件中心、文件任务及打开后的浏览器标签显示文件实际采用的模板。"
+      ],
+      "source": "20261119-editor-tab-template-v1",
+      "releaseLabel": "20261119-editor-tab-template-v1"
+    },
+    {
+      "date": "2026-11-19",
+      "title": "编写、保存与跨页删章",
+      "changes": [
+        "起草同名文件时保护既有原件，撤销、重做和保存重开可继续编写。",
+        "可以选择省略 PDF 末尾自动生成的空白页。"
+      ],
+      "source": "20261119-writing-repair-v1",
+      "byTemplate": {
+        "standard-sipoc": [
+          "跨页 STEP 可整体删除。"
+        ],
+        "core-fixed": [
+          "跨页工作内容可以整体删除。"
+        ],
+        "fully-flexible": [
+          "跨页章节和会签可以整体删除。"
+        ]
+      },
+      "releaseLabel": "20261119-writing-repair-v1"
+    },
+    {
+      "date": "2026-11-18",
+      "title": "按章节设置方向与打印批注",
+      "changes": [
+        "批注序号独立于正文排列；点击序号可定位原文，打印时避免编号挤动正文。"
+      ],
+      "source": "20261118-section-print-v1",
+      "byTemplate": {
+        "fully-flexible": [
+          "切换章节的横纵方向时，正确识别跨页章节和相邻章节。"
+        ]
+      },
+      "releaseLabel": "20261118-section-print-v1"
+    },
+    {
+      "date": "2026-11-16",
+      "title": "新建标签标明模板类型",
+      "changes": [
+        "三个新建模板的标签分别显示流程型文件模板、制度类文件模板、全可调整；已有文档继续显示文件名。"
+      ],
+      "source": "20261115-template-tab-title-v1",
+      "releaseLabel": "20261115-template-tab-title-v1"
+    },
+    {
+      "date": "2026-10-27",
+      "title": "嵌套表格与章节顺序",
+      "changes": [
+        "分页重排时保留嵌套表格所属章节和原始次序，避免跨页合并单元格错位。"
+      ],
+      "source": "20261027-nested-owner-order-v1",
+      "releaseLabel": "20261027-nested-owner-order-v1"
+    },
+    {
+      "date": "2026-10-17",
+      "title": "避免长文档标题与后文分离",
+      "changes": [
+        "改进跨页内容回填，避免章节标题单独出现在页底；验证了输入、自动备份、重开和 PDF 排版。"
+      ],
+      "source": "20261017-live-input-v3",
+      "releaseLabel": "20261017-live-input-v3"
+    },
+    {
+      "date": "2026-10-17",
+      "title": "跨页表格中的换行顺序",
+      "changes": [
+        "在长文档分页和保存时保留表格中的换行次序。该阶段静态文件已上线，最终验收由同日 v3 完成。"
+      ],
+      "source": "20261017-live-input-v2",
+      "releaseLabel": "20261017-live-input-v2"
+    },
+    {
+      "date": "2026-10-17",
+      "title": "长文档输入响应初版",
+      "changes": [
+        "输入时减少与全文排版和草稿备份相关的重复计算。"
+      ],
+      "source": "20261017-live-input-v1",
+      "releaseLabel": "20261017-live-input-v1"
+    },
+    {
+      "date": "2026-10-17",
+      "title": "长文件初次打开",
+      "changes": [
+        "减少打开长文件时的重复扫描，保留刷新定位和打印效果。"
+      ],
+      "source": "20261017-first-open-scan-v1",
+      "releaseLabel": "20261017-first-open-scan-v1"
+    },
+    {
+      "date": "2026-10-17",
+      "title": "长文件刷新后恢复阅读位置",
+      "changes": [
+        "刷新后返回此前阅读的位置，优化长文档编辑器的重复布局。"
+      ],
+      "source": "20261017-editor-performance-v1",
+      "releaseLabel": "20261017-editor-performance-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "原生打印清理外部工具层",
+      "changes": [
+        "原生打印时排除编辑器外部工具界面，避免该界面单独占用空白尾页。"
+      ],
+      "source": "20261016-print-outer-ui-v1",
+      "releaseLabel": "20261016-print-outer-ui-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "打印时稳定表格定位",
+      "changes": [
+        "优化打印时表格和边线的坐标，减少编辑视图与 PDF 的排版差异。"
+      ],
+      "source": "20261016-print-stability-v1",
+      "releaseLabel": "20261016-print-stability-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "流程图纸张方向与图片布局",
+      "changes": [
+        "为流程图设置横纵方向并调整图片布局，方便查看和打印较宽的流程图。"
+      ],
+      "source": "20261016-flowchart-layout-v1",
+      "releaseLabel": "20261016-flowchart-layout-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "流程图段后文字",
+      "changes": [
+        "可以在流程图后插入普通文本，保留图、正文与后续章节的原有顺序。"
+      ],
+      "source": "20261016-flowchart-after-text-v1",
+      "releaseLabel": "20261016-flowchart-after-text-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "长表在同一页连续显示",
+      "changes": [
+        "修正分页表格片段之间不必要的间距，让同页的前后行连续显示。"
+      ],
+      "source": "20261016-table-flow-v1",
+      "releaseLabel": "20261016-table-flow-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "正文按剩余空间接排",
+      "changes": [
+        "相邻正文和模块连续排版，减少普通章节之间的空白。"
+      ],
+      "source": "20261016-continuous-body-v1",
+      "releaseLabel": "20261016-continuous-body-v1"
+    },
+    {
+      "date": "2026-10-16",
+      "title": "流程图删除与换图",
+      "changes": [
+        "修复流程图图片删除和替换，让更改后的图位在保存重开后保持一致。"
+      ],
+      "source": "20261016-flowchart-image-repair-v1",
+      "releaseLabel": "20261016-flowchart-image-repair-v1"
+    },
+    {
+      "date": "2026-10-13",
+      "title": "三模板批注与原文定位",
+      "changes": [
+        "在统一的审阅面板写批注，优化输入焦点和草稿保留，分页后仍可定位到原文。"
+      ],
+      "source": "20261012-comment-safety-v1",
+      "releaseLabel": "20261012-comment-safety-v1"
+    },
+    {
+      "date": "2026-09-24",
+      "title": "跨页合并后的续行",
+      "changes": [
+        "修复同一业务单元格在同一页仍显示为多块的情况；合并后按实际文字与跨度验证结果。"
+      ],
+      "source": "20260924-table-integrity-v2",
+      "releaseLabel": "20260924-table-integrity-v2"
+    },
+    {
+      "date": "2026-09-24",
+      "title": "固定表格与 SIPOC 跨页编辑",
+      "changes": [
+        "修订履历与表格统一支持合并、拆分、插删行列和垂直对齐。"
+      ],
+      "source": "20260924-table-integrity-v1",
+      "byTemplate": {
+        "standard-sipoc": [
+          "SIPOC 步骤跨页时保留逻辑单元格，续页上消除重复的 STEP 标题。"
+        ]
+      },
+      "releaseLabel": "20260924-table-integrity-v1"
+    },
+    {
+      "date": "2026-09-19",
+      "title": "工具栏恢复区",
+      "changes": [
+        "在工具栏中查看恢复记录、恢复到编辑器、下载副本或重试同步；处理成功响应中断后的重复重试。"
+      ],
+      "source": "20260919-recovery-toolbar-v2",
+      "releaseLabel": "20260919-recovery-toolbar-v2"
+    },
+    {
+      "date": "2026-09-19",
+      "title": "编辑备份与旧文件打开",
+      "changes": [
+        "编辑内容可自动备份和恢复，版本冲突时保留副本。",
+        "已保存的文件打开时直接加载正文，在不同缩放比例下改善 PDF 框线。",
+        "清理职责表表头的项目符号时保留标题、格式和批注，可恢复缺失的标准表头。"
+      ],
+      "source": "20260919-editor-recovery-v1",
+      "releaseLabel": "20260919-editor-recovery-v1"
+    },
+    {
+      "date": "2026-09-10",
+      "title": "首次打印时对齐表格填充",
+      "changes": [
+        "在打印布局生效后重新测量框线和填充位置，改善长文档首次导出时后续表格的白缝。"
+      ],
+      "source": "20260910-vector-grid-v4",
+      "releaseLabel": "20260910-vector-grid-v4"
+    },
+    {
+      "date": "2026-09-10",
+      "title": "表格填充衔接框线",
+      "changes": [
+        "补齐打印时纯色单元格在边线旁出现的细白缝，保留作者指定的彩色填充。"
+      ],
+      "source": "20260910-vector-grid-v3",
+      "releaseLabel": "20260910-vector-grid-v3"
+    },
+    {
+      "date": "2026-09-10",
+      "title": "PDF 网格粗细与灰底对比",
+      "changes": [
+        "改用统一的矢量网格绘制表格共用边，调浅部分灰色打印填充以区分底色和边线。"
+      ],
+      "source": "20260910-vector-grid-v2",
+      "releaseLabel": "20260910-vector-grid-v2"
+    },
+    {
+      "date": "2026-09-10",
+      "title": "三模板 PDF 表格框线",
+      "changes": [
+        "优化普通矩阵表和 SIPOC 表格的打印框线，使浅色边线更清晰。"
+      ],
+      "source": "20260910-original-color-v1",
+      "releaseLabel": "20260910-original-color-v1"
+    },
+    {
+      "date": "2026-08-01",
+      "title": "历史文件兼容与 Word 导入",
+      "changes": [
+        "三种模板兼容历史文件，改进 Word 内容识别，统一当时的编辑和打印字体。"
+      ],
+      "source": "平台 v1.2.0",
+      "releaseLabel": "平台 v1.2.0"
+    },
+    {
+      "date": "2026-05-08",
+      "source": "20260507-single-newdoc",
+      "title": "合并新增文件入口",
+      "changes": [
+        "合并部门首页重复的新建按钮，从同一个工具栏入口选择模板。"
+      ],
+      "releaseLabel": "20260507-single-newdoc"
+    },
+    {
+      "date": "2026-05-07",
+      "source": "20260507-toolbar-newdoc",
+      "title": "新增文件入口移至工具栏",
+      "changes": [
+        "部门首页工具栏提供新增文件按钮，可直接打开模板选择窗口。"
+      ],
+      "releaseLabel": "20260507-toolbar-newdoc"
+    },
+    {
+      "date": "2026-05-07",
+      "source": "wenjian-code-20260507-230637",
+      "title": "首页新增文件与选模板",
+      "changes": [
+        "从首页的新增文件入口打开模板选择窗口。"
+      ],
+      "releaseLabel": "wenjian-code-20260507-230637"
+    }
+  ]
+}

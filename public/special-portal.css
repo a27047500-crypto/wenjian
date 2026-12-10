@@ -1,0 +1,158 @@
+/* Specialty board surfaces share the document workbench's Portal palette. */
+#specialBoard {
+  --wb-bg: #f4f7fb;
+  --wb-surface: #fff;
+  --wb-surface-soft: #f2f6fb;
+  --wb-record-inspector-bg: #f3f6fa;
+  --wb-ink: #22324a;
+  --wb-muted: #596a81;
+  --wb-blue: #479ce6;
+  --wb-blue-mid: #4b9ee7;
+  --wb-accent: #276eaf;
+  --wb-blue-edge: #b7d9f7;
+  --wb-blue-tint: #e6f2fd;
+  --wb-line: #e2e9f2;
+  --wb-body: 14px;
+  --wb-control: 12.5px;
+  --wb-caption: 11px;
+  --wb-heading: 17px;
+  --wb-title: 18px;
+  --wb-metric: 24px;
+  --board-shadow: 0 8px 24px -16px rgba(34,70,120,.28), 0 1px 3px rgba(34,70,120,.05);
+  --board-violet: #7867df;
+  --board-gap: clamp(12px,1.65vw,28px);
+  --board-page-inset: clamp(14px,1.4vw,24px);
+  --board-page-end: var(--board-page-inset);
+  --wb-module-gap: 18px;
+  --wb-split-card-gap: 15px;
+  --ios-group-fill: #edf2f7;
+  --ios-shadow: var(--board-shadow);
+  /* Inherited aliases in the legacy sheets otherwise resolve on :root. */
+  --primary: var(--wb-accent);
+  --primary-dark: var(--wb-accent);
+  --primary-light: var(--wb-blue-tint);
+  --text-main: var(--wb-ink);
+  --text-sub: var(--wb-muted);
+  --bg: var(--wb-bg);
+  --wb-type-heading: 600 var(--wb-heading)/1.4 var(--wb-font);
+  --wb-type-control: 400 var(--wb-control)/1.4 var(--wb-font);
+  --wb-type-body: 400 var(--wb-body)/1.5 var(--wb-font);
+  --wb-split-card-border: 1px solid var(--wb-line);
+  background: var(--wb-bg);
+  color: var(--wb-ink);
+}
+#specialBoard .main-container {background:var(--wb-bg);}
+#specialBoard .board-standalone-bar:not([hidden]) {align-self:stretch; padding-inline:12px;}
+#specialBoard .board-brand>svg {background:var(--wb-blue);box-shadow:none;}
+#specialBoard #specialNav {background:white;box-shadow:var(--board-shadow);}
+#specialBoard #specialNav .overview-btn {min-height:34px;padding-inline:11px;}
+#specialBoard .board-tab-indicator {background:var(--wb-blue-tint);}
+#specialBoard .ev-search,
+#specialBoard .wp-plan-search, #specialBoard .overview-record-search {
+  background:#f0f4f9;
+  color:var(--wb-muted);
+  border-color:transparent;
+}
+#specialBoard #boardFileSearch {
+  width:36px;height:36px;min-width:36px;padding:0;align-items:center;justify-content:center;flex:none;
+  cursor:pointer;background:transparent;border:0;border-radius:10px;color:var(--wb-muted);
+}
+#specialBoard #boardFileSearch:is(:hover,:focus-visible) {background:var(--wb-blue-tint);color:var(--wb-accent);}
+#specialBoard #boardFileSearch svg {width:17px;height:17px;}
+@media (pointer:coarse) {
+  #specialBoard #boardFileSearch {min-width:44px;min-height:44px;}
+}
+#specialBoard .board-file-search:focus-within,
+#specialBoard .overview-record-search:focus-within, #specialBoard .wp-plan-search:focus-within {
+  outline:2px solid var(--wb-blue-mid); outline-offset:1px;
+}
+#specialBoard :is(.ev-ledger,#evSourcePane,.wp-record-browser,.wp-record-inspector,.overview-lower,.wp-dashboard-side,#orgDirectoryPane,.dept-modules>.structure-panel) {
+  box-shadow:var(--board-shadow);
+}
+#specialBoard :is(#evSourcePane,.wp-record-inspector,.wp-dashboard-side,.dept-modules>.structure-detail-pane) {
+  background:var(--wb-record-inspector-bg);
+}
+#specialBoard .file-view-switch button[aria-pressed=true] {color:var(--wb-accent);box-shadow:0 2px 5px #22324a18;}
+
+/* One grid governs both rows of numbers. Each pair stays together on narrow screens. */
+#specialBoard .overview-metric-table {
+  border:0;border-radius:0;gap:var(--wb-split-card-gap);overflow:visible;background:transparent;
+}
+#specialBoard .overview-metric-pair {
+  border:1px solid var(--wb-line);border-radius:16px;overflow:clip;background:white;box-shadow:var(--board-shadow);
+}
+#specialBoard .overview-coverage button {min-height:40px;}
+#specialBoard .overview-square-plot {--matrix-gap:clamp(2px,.2cqi,4px);}
+#specialBoard .overview-stage-intro:has([aria-pressed=true]),
+#specialBoard .overview-stage-chart button[aria-pressed=true] {
+  background:#f0edfc;box-shadow:inset 0 3px var(--board-violet);
+}
+#specialBoard :is(.overview-stage-intro:has([aria-pressed=true]),.overview-stage-chart button[aria-pressed=true]) :is(.overview-metric-value strong,.overview-release-share b) {color:#6653c5;}
+#specialBoard .overview-columns {
+  column-gap:var(--wb-split-card-gap);border:0;border-radius:0;background:transparent;
+}
+#specialBoard .overview-columns>.overview-widget {
+  border:1px solid var(--wb-line);border-radius:var(--ios-panel-radius);background:white;box-shadow:var(--board-shadow);
+}
+#specialBoard .overview-lower nav button[aria-pressed=true] {color:var(--wb-accent);background:#fff;}
+#specialBoard .overview-lower tbody tr:hover {background:#f4f9fe;}
+
+/* Compact gallery tiles, with a folded file shape shared by the three file views. */
+#specialBoard .file-view-tile,
+#specialBoard [data-presentation=gallery] .ev-ledger-entry {border-color:transparent; box-shadow:none;}
+#specialBoard .file-view-tile:is(:hover,:focus-within),
+#specialBoard [data-presentation=gallery] .ev-ledger-entry:hover {background:#f1f7fd;}
+#specialBoard .file-view-tile:is([aria-pressed=true],[aria-selected=true],.is-selected),
+#specialBoard [data-presentation=gallery] .ev-ledger-entry.is-selected {
+  background:var(--wb-blue-tint);border-color:var(--wb-blue-edge);
+}
+#specialBoard .file-view-glyph {color:#fff;fill:var(--wb-blue);filter:drop-shadow(0 3px 4px #2c689324);}
+#specialBoard .file-view-glyph path+path {fill:none;}
+#specialBoard .file-view-name {color:var(--wb-ink);}
+#specialBoard .ev-ledger [data-kind=pdf] {--ev-type:var(--wb-blue);--ev-wash:#e5f1fd;}
+#specialBoard [data-presentation=gallery] .ev-ledger .ev-record-icon {
+  height:56px;width:43px; background:var(--ev-type);border-color:transparent;color:#fff;
+}
+#specialBoard [data-presentation=gallery] .ev-record-icon::before {background:rgba(255,255,255,.6);border:none;}
+#specialBoard [data-presentation=gallery] .ev-record-icon::after {opacity:.8;}
+#specialBoard [data-presentation=gallery] .ev-file-info>:first-child {color:var(--wb-ink);}
+#specialBoard .ev-facts>div {border-color:#dce5ef;}
+
+#specialBoard [data-file-layout=grid] :is(.overview-detail-row,.wp-record-row,.wp-queue-row) {
+  border:1px solid transparent;border-radius:12px;min-height:94px;
+}
+#specialBoard [data-file-layout=grid] :is(.overview-detail-row,.wp-record-row,.wp-queue-row):is(:hover,:focus-visible) {background:#f1f7fd;}
+#specialBoard [data-file-layout=grid] :is(.overview-detail-row,.wp-record-row,.wp-queue-row):is([aria-pressed=true],.is-selected) {
+  background:var(--wb-blue-tint);border-color:var(--wb-blue-edge);
+}
+#specialBoard [data-file-layout=grid] :is(.wp-record-icon,.overview-detail-row,.dept-file-name)>.file-view-glyph {width:32px;height:39px;}
+#specialBoard [data-file-layout=grid] .wp-record-icon {width:34px;height:42px;}
+#specialBoard [data-file-layout=grid] :is(.overview-record-name,.wp-record-name strong,.wp-queue-identity strong) {color:var(--wb-ink);}
+#specialBoard [data-presentation=gallery] .ev-record-icon b {color:white;}
+
+/* Monthly plan, follow-up queues and organization views use the same controls and rail. */
+#specialBoard [data-file-layout=list] .wp-record-icon {border:0;color:#2878ba;background:var(--wb-blue-tint);}
+#specialBoard .wp-queue-tabs {gap:8px;padding:0;background:transparent;}
+#specialBoard .wp-queue-tabs button {
+  min-height:42px;justify-content:flex-start;gap:7px;padding:6px 12px;
+  color:var(--wb-ink);border:1px solid var(--wb-line);border-radius:11px;background:#f7f9fc;
+}
+#specialBoard .wp-queue-tabs b {margin-inline-start:auto;}
+#specialBoard .wp-queue-tabs button[aria-pressed=true] {background:var(--board-violet);border-color:transparent;color:white;box-shadow:none;}
+#specialBoard .wp-record-inspector .wp-detail-title, #specialBoard .ev-record-header {background:transparent;}
+#specialBoard #orgDirectoryPane .nav-item.active,
+#specialBoard #orgPanorama[aria-current] {color:var(--wb-accent);background:var(--wb-blue-tint);}
+#specialBoard .org-map-node.org-root {background:var(--board-violet);border-color:var(--board-violet);}
+#specialBoard .org-map-node:not(.org-root) svg {color:var(--wb-accent);background:var(--wb-blue-tint);}
+#specialBoard .org-graph-viewport {background-color:#f7fafe;background-image:radial-gradient(#c6d7e7 .85px,transparent .85px);}
+#specialBoard .org-graph-lines path {stroke:#9eb5cb;}
+#specialBoard .org-graph-lines .org-line-selected {stroke:var(--wb-blue);}
+#specialBoard .dept-file-name[aria-pressed=true] {border-color:var(--wb-blue-edge);background:var(--wb-blue-tint);color:var(--wb-accent);}
+
+@media(max-width:760px) {
+  #specialBoard {--board-gap:10px;--board-page-inset:12px;--wb-split-card-gap:9px;--wb-module-gap:12px;}
+  #specialBoard .overview-columns {row-gap:var(--wb-split-card-gap);}
+  #specialBoard .wp-queue-tabs {gap:5px;}
+  #specialBoard .wp-queue-tabs button {padding:4px 6px;min-height:38px;gap:3px;}
+  #specialBoard #specialNav .overview-btn {padding-inline:7px;}
+}

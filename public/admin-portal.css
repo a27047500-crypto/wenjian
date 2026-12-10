@@ -1,0 +1,171 @@
+/* Ledger surfaces share the workbench canvas, type and file colours. */
+#adminLedgerView {
+  --ledger-accent:var(--dcc-blue-text); --ledger-border:var(--dcc-line-strong);
+  --ledger-text:var(--dcc-ink); --ledger-muted:var(--dcc-ink-2);
+  box-sizing:border-box; padding:clamp(14px,1.8vw,32px); gap:16px;
+  background:var(--dcc-canvas); min-height:0; overflow:auto;
+}
+#adminLedgerView .ledger-overview { background:transparent; border:0; }
+#adminLedgerView .ledger-pagebar { border:0; padding:0; margin-bottom:14px; gap:10px; }
+#portalLedgerSubnav { padding:4px; border-radius:14px; background:white; box-shadow:var(--dcc-shadow); gap:2px; }
+#portalLedgerSubnav button { min-height:35px; gap:5px; font-size:13px; padding-inline:10px; }
+#portalLedgerSubnav button.active { color:#fff; background:var(--dcc-sky-deep); }
+#portalLedgerSubnav b { font-size:11px; color:inherit; opacity:.85; font-weight:500; }
+#adminLedgerMetricAnalysisToggle { background:white; border-radius:11px; min-height:39px; padding-inline:12px; }
+#adminLedgerMetricAnalysisToggle[aria-expanded=true] { background:var(--dcc-sky-soft); }
+#adminLedgerView .ledger-metrics { display:flex; gap:12px; padding:0; }
+#adminLedgerView .ledger-metric {
+  --indicator:var(--dcc-sky); flex:1 1 0; min-height:74px; padding:12px 15px;
+  border:0; border-radius:15px; background:#fff; gap:10px; box-shadow:var(--dcc-shadow);
+}
+#adminLedgerView .ledger-metric:first-child { --indicator:#806bde; }
+#adminLedgerView .ledger-metric:nth-child(3) { --indicator:#32a991; }
+#adminLedgerView .ledger-metric:nth-child(4) { --indicator:#e49b49; }
+#adminLedgerView .ledger-metric-icon { flex:none; width:31px; height:31px; align-items:center; justify-content:center; border-radius:10px; background:var(--indicator); color:white; }
+#adminLedgerView .ledger-metric-copy { gap:7px; }
+#adminLedgerView .ledger-metric-label { font-size:13px; }
+#adminLedgerView .ledger-metric strong { font-size:23px; color:var(--dcc-ink); }
+#adminLedgerView .ledger-record-layout { gap:15px; min-height:270px; }
+#adminLedgerView :is(.ledger-table-panel,.ledger-inspector,.ledger-chart-panel) { border:0; border-radius:16px; box-shadow:var(--dcc-shadow); background:white; }
+#adminLedgerView .ledger-table-panel > header,#adminLedgerView .ledger-inspector > header { min-height:56px; padding:9px 16px; }
+#adminLedgerView .ledger-table-title h3,#adminLedgerView .ledger-inspector h3 { color:var(--dcc-ink); font-size:16px; }
+#adminLedgerView .ledger-search { background:var(--dcc-canvas); border:0; border-radius:10px; min-height:34px; }
+#adminLedgerView .file-view-tile {
+  --file-tone:var(--dcc-sky); border:1px solid transparent; border-radius:12px; padding:12px 6px;
+  transition:background-color .15s ease; gap:5px;
+}
+#adminLedgerView .file-view-tile[data-ledger-kind="sop"],#adminLedgerView .file-view-tile[data-ledger-kind="level3"] { --file-tone:#37ae96; }
+#adminLedgerView .file-view-tile[data-ledger-kind="external-document"] { --file-tone:#e99a4a; }
+#adminLedgerView .file-view-tile[data-ledger-kind="obsolete-document"] { --file-tone:#8595aa; }
+#adminLedgerView .file-view-tile[data-ledger-kind="enterprise-standard"] { --file-tone:#8d77d6; }
+#adminLedgerView .file-view-tile:is(:hover,[aria-expanded=true]) { background:#e9f3ff; }
+#adminLedgerView .file-view-tile[aria-expanded=true] { border-color:#88b9e9; }
+#adminLedgerView .file-view-glyph { height:48px; width:39px; }
+#adminLedgerView .file-view-glyph path:first-child { fill:var(--file-tone); stroke:var(--file-tone); }
+#adminLedgerView .file-view-glyph path + path { stroke:white; }
+#adminLedgerView .file-view-name { color:var(--dcc-ink); font-size:13px; }
+#adminLedgerView .file-view-meta { color:var(--dcc-ink-2); font-size:11px; }
+#adminLedgerView .ledger-inspector dl { padding-inline:18px; }
+#adminLedgerView .ledger-row[aria-expanded=true] { background:var(--dcc-sky-soft); }
+#adminLedgerDetailDrawer { background:var(--dcc-canvas); border-radius:18px 0 0 18px; }
+#adminLedgerDetailDrawer :is(.ledger-detail-head,.ledger-detail-actions) { background:white; }
+#adminLedgerDetailDrawer .ledger-detail-body { scrollbar-width:thin; }
+#adminLedgerKpiDialog { border:0; border-radius:16px; color:var(--dcc-ink); box-shadow:0 18px 64px #22324a30; }
+
+/* Navigation is horizontal so all four settings panes retain the full form width. */
+#settingsOverlay {
+  --st-ink:var(--dcc-ink); --st-muted:var(--dcc-ink-2); --st-line:var(--dcc-line-strong);
+  --st-fill:var(--dcc-canvas); --st-blue:var(--dcc-blue-text); --st-blue-tint:var(--dcc-sky-soft);
+}
+body.portal-match-v3 #settingsOverlay .settings-card {
+  display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr);
+  width:min(865px,96%); height:min(660px,92%); max-height:92%; border-radius:19px; border:0; overflow:hidden;
+  background:white; color:var(--dcc-ink); box-shadow:0 25px 85px #1f37573b;
+}
+#settingsOverlay .settings-dialog-head,#portalMessageDrawer .portal-dialog-head {
+  min-height:56px; padding:12px 20px; color:var(--dcc-ink); background:white; border:0;
+}
+#settingsOverlay .portal-dialog-title > svg,#portalMessageDrawer .portal-dialog-title > svg {
+  box-sizing:content-box; width:18px; height:18px; padding:8px; color:#fff; background:var(--dcc-sky); border-radius:11px;
+}
+#settingsOverlay .portal-dialog-title h3,#portalMessageDrawer .portal-dialog-title h3 { font-size:18px; font-weight:600; color:var(--dcc-ink); }
+#settingsOverlay .settings-sidebar { grid-column:1; grid-row:2; padding:0 20px 12px; background:white; border:0; }
+#settingsOverlay .settings-tabs { display:flex; flex-flow:row nowrap; align-items:center; gap:3px; border-radius:12px; padding:4px; width:max-content; max-width:100%; overflow-x:auto; background:var(--dcc-canvas); }
+#settingsOverlay .settings-tabs .settings-tab {
+  display:flex; align-items:center; gap:6px; justify-content:center; min-width:0; flex:none; min-height:33px; padding:5px 12px;
+  color:var(--st-muted)!important; white-space:nowrap; font-size:13px!important;
+}
+#settingsOverlay .settings-tabs .settings-tab.active { background:white!important; color:var(--dcc-blue-text)!important; box-shadow:var(--dcc-shadow)!important; }
+#settingsOverlay .settings-tab > svg { width:16px; height:16px; }
+#settingsOverlay .settings-main { grid-column:1; grid-row:3; min-width:0; min-height:0; padding:16px 20px; overflow:auto; background:var(--dcc-canvas); }
+#settingsOverlay .settings-pane .panel-title h3 { font-size:16px!important; }
+#settingsOverlay .settings-pane .panel-title p { color:var(--dcc-ink-2)!important; }
+#settingsOverlay .settings-pane #userList { display:flex; flex-direction:column; gap:8px; }
+#settingsOverlay .settings-pane .list-card,#settingsOverlay .settings-pane .document-assignment-row { border:0!important; box-shadow:var(--dcc-shadow)!important; }
+#settingsOverlay .account-create-card summary { display:flex; align-items:center; gap:7px; width:max-content; padding-block:4px; cursor:pointer; color:var(--dcc-blue-text); font-size:14px; }
+#settingsOverlay .account-create-card summary svg { width:16px; }
+#settingsOverlay .account-create-card[open] .account-create-grid { margin-top:10px; }
+#settingsOverlay .account-settings-row { display:grid!important; grid-template-columns:minmax(125px,1.2fr) minmax(130px,1fr) minmax(80px,.8fr) auto; align-items:center; gap:4px 12px; }
+.account-identity { display:flex; align-items:center; gap:9px; min-width:0; }
+.account-symbol,.message-avatar { display:inline-grid; flex:none; place-items:center; width:30px; height:30px; border-radius:9px; color:#3b83bd; background:#e4f1fd; }
+.account-symbol svg { width:16px; }
+#settingsOverlay .account-settings-row p { margin:0!important; }
+.account-edit-tools { display:contents; }
+.account-edit-tools > summary { display:grid; place-items:center; width:32px; height:32px; border-radius:8px; color:var(--dcc-ink-2); cursor:pointer; }
+.account-edit-tools:is([open],:hover) > summary { color:var(--dcc-blue-text); }
+.account-edit-tools > summary svg { width:17px; height:17px; }
+.account-edit-tools summary::-webkit-details-marker,.account-create-card summary::-webkit-details-marker { display:none; }
+#settingsOverlay .account-edit-tools .doc-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px; border-top:1px solid var(--dcc-line); padding-top:9px; }
+#settingsOverlay .account-edit-tools:not([open]) .doc-actions { display:none; }
+#settingsOverlay .account-edit-tools[open] { display:block; grid-column:1 / -1; }
+#settingsOverlay .account-edit-tools[open] summary { margin:-36px 0 5px auto; }
+#settingsOverlay #documentAssignmentList { padding-bottom:6px; }
+#settingsOverlay .settings-card :focus-visible,#portalMessageDrawer :focus-visible { outline:2px solid var(--dcc-sky); outline-offset:1px; }
+
+#portalMessageOverlay.open { display:flex; align-items:stretch; justify-content:flex-end; background:rgb(35 49 71 / 30%); }
+body.portal-match-v3 #portalMessageDrawer {
+  width:min(490px,100%); height:100%; grid-template-rows:auto auto minmax(0,1fr);
+  border:0; border-radius:18px 0 0 18px; overflow:hidden; background:var(--dcc-canvas); color:var(--dcc-ink);
+}
+#portalMessageDrawer:has(#portalMessageComposer[hidden]) { grid-template-rows:auto minmax(0,1fr); }
+#portalMessageDrawer .portal-message-list { padding:12px 16px 18px; background:var(--dcc-canvas); }
+#portalMessageDrawer .portal-message-composer { padding:12px 18px; border:0; border-top:1px solid var(--dcc-line); background:white; }
+#portalMessageDrawer :is(.portal-message-composer,.portal-message-reply-form) textarea {
+  border:1px solid var(--dcc-line-strong); color:var(--dcc-ink); background:var(--dcc-canvas); border-radius:10px; padding:9px 11px; font:inherit;
+}
+#portalMessageDrawer .portal-message-item {
+  padding:14px; margin:0 0 10px; background:white; border:0; border-radius:14px; box-shadow:var(--dcc-shadow);
+}
+#portalMessageDrawer .portal-message-meta > div { gap:6px; flex-wrap:wrap; }
+#portalMessageDrawer .portal-message-meta strong { color:var(--dcc-ink); font-size:13px; font-weight:600; }
+#portalMessageDrawer .portal-message-meta time { font-size:11px; color:var(--dcc-ink-2); }
+#portalMessageDrawer .portal-message-scope { color:var(--dcc-ink-2); font-size:11px; align-self:center; }
+#portalMessageDrawer .portal-message-text { padding:8px 0; font-size:14px; color:var(--dcc-ink); }
+#portalMessageDrawer .portal-message-actions button:not(.danger) { color:var(--dcc-blue-text); background:var(--dcc-sky-soft); border:0; border-radius:8px; padding:4px 9px; }
+#portalMessageDrawer .portal-message-actions button.danger { margin-left:auto; color:#a83c53; }
+#portalMessageDrawer .portal-message-replies:empty { display:none; }
+#portalMessageDrawer .portal-message-reply { background:var(--dcc-canvas); }
+#portalMessageDrawer .portal-message-reply-form[hidden] { display:none; }
+#portalMessageDrawer .portal-message-empty { background:transparent; color:var(--dcc-ink-2); }
+#portalMessageDrawer .portal-message-empty svg { color:var(--dcc-sky); }
+#portalMessageDrawer .message-avatar { border-radius:50%; font-weight:600; }
+
+@media(max-width:760px) {
+  #adminLedgerView { padding:12px; gap:10px; }
+  #adminLedgerView .ledger-pagebar { flex-wrap:wrap; gap:4px; margin-bottom:8px; }
+  #portalLedgerSubnav { flex:1 0 100%; }
+  #adminLedgerView .ledger-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+  #adminLedgerView .ledger-metric { padding:9px; min-height:52px; gap:6px; }
+  #adminLedgerView .ledger-metric strong { font-size:18px; }
+  #adminLedgerView .ledger-metric-icon { width:24px; height:24px; border-radius:8px; }
+  #adminLedgerView .ledger-table-panel > header { padding:9px; }
+  #settingsOverlay .settings-main,#settingsOverlay .settings-dialog-head { padding:12px; }
+  #settingsOverlay .settings-sidebar { padding:0 9px 9px; }
+  #settingsOverlay .settings-tabs { width:auto; }
+  #settingsOverlay .settings-tabs .settings-tab { flex:1 1 auto; padding:5px; }
+  #settingsOverlay .account-settings-row { grid-template-columns:minmax(0,1fr) auto; gap:4px; }
+  #settingsOverlay .account-role { grid-row:2; grid-column:1; }
+  #settingsOverlay .account-edit-tools > summary { grid-column:2; grid-row:1 / span 2; }
+  #settingsOverlay .account-settings-row p:not(.account-role) { grid-column:1; }
+  #settingsOverlay .account-edit-tools[open] summary { margin-top:-64px; margin-bottom:31px; }
+  body.portal-match-v3 #portalMessageDrawer { width:100%; border-radius:12px 0 0 12px; }
+  #portalMessageDrawer .portal-message-meta { display:flex; flex-wrap:wrap; }
+}
+#portalMessageDrawer .portal-dialog-title .portal-message-privacy { color:var(--dcc-ink-2); font-size:11px; font-weight:400; white-space:nowrap; }
+#portalMessageDrawer .portal-message-actions button.danger { border:0; border-radius:8px; background:#fff1f3; padding:4px 8px; }
+#portalMessageDrawer .portal-message-reply-form > div { display:flex; flex-wrap:wrap; align-content:flex-start; gap:5px; }
+#portalMessageDrawer .portal-message-reply-form button { border:0; border-radius:8px; min-height:30px; padding:5px 10px; font:inherit; }
+/* Editing and importing use the same field rhythm as the inspector. */
+#adminLedgerDetailDrawer .ledger-detail-body,#documentLedgerImportDrawer .document-ledger-import-body { background:var(--dcc-canvas); padding:14px 16px; }
+#adminLedgerDetailDrawer :is(.ledger-detail-form > section,.ledger-detail-section),
+#documentLedgerImportDrawer :is(.document-ledger-import-form,.document-ledger-import-source) { border:0; border-radius:12px; background:white; box-shadow:var(--dcc-shadow); }
+#documentLedgerImportDrawer .document-ledger-import-source { padding:12px; }
+#documentLedgerImportDrawer .document-ledger-import-source strong { font-size:14px; color:var(--dcc-ink); }
+#documentLedgerImportDrawer .document-ledger-import-source span { font-size:11px; color:var(--dcc-ink-2); }
+#documentLedgerImportDrawer .document-ledger-import-grid { gap:12px; padding:14px; }
+#adminLedgerDetailDrawer :is(.ledger-form-field input,.ledger-form-field select,.ledger-form-field textarea),
+#documentLedgerImportDrawer .document-ledger-import-field :is(input,select) { height:auto; min-height:34px; padding:6px 8px; border:1px solid var(--dcc-line-strong); border-radius:8px; color:var(--dcc-ink); font:inherit; font-size:13px; }
+#adminLedgerDetailDrawer .ledger-form-field,#documentLedgerImportDrawer .document-ledger-import-field { color:var(--dcc-ink-2); font-size:12px; }
+#adminLedgerDetailDrawer :is(.ledger-detail-head h3,.ledger-detail-form h4),#documentLedgerImportDrawer .document-ledger-import-head h3 { color:var(--dcc-ink); }
+#adminLedgerDetailDrawer .ledger-detail-actions button,#documentLedgerImportDrawer .document-ledger-import-actions button { min-height:34px; border-radius:9px; padding-inline:13px; font-size:13px; }
+#adminLedgerDetailDrawer .ledger-detail-actions .primary,#documentLedgerImportDrawer .document-ledger-import-actions .primary { background:var(--dcc-sky-deep); color:white; border:0; }

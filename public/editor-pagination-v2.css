@@ -22,7 +22,7 @@ body.pagination-v2-ready #formula-dialog {
 
 /* v19: one-line Office command strip and shared tool-surface language. */
 :root {
-    --office-ui-font: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+    --office-ui-font: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
     --office-ui-blue: #185abd;
     --office-ui-blue-soft: #e5f1fb;
     --office-ui-border: #d0d4da;
@@ -541,7 +541,7 @@ body.pagination-v2-ready .office-ribbon {
     background: var(--office-surface);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
     color: var(--office-text);
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif !important;
+    font-family: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif !important;
     letter-spacing: 0;
     backdrop-filter: none;
 }
@@ -621,7 +621,7 @@ body.pagination-v2-ready .office-ribbon {
     color: #303030;
     background: transparent;
     cursor: pointer;
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif !important;
+    font-family: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif !important;
     letter-spacing: 0;
 }
 
@@ -689,7 +689,7 @@ body.pagination-v2-ready .office-ribbon {
     border-radius: 0;
     color: #454545;
     background: transparent;
-    font: 500 12px/30px "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 500 12px/30px var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 
 .office-tab:hover {
@@ -810,7 +810,7 @@ body.pagination-v2-ready .office-ribbon .office-ribbon-group {
     border-radius: 3px;
     color: #303030;
     background: #fff;
-    font: 500 11px/25px "Segoe UI", "Microsoft YaHei", sans-serif !important;
+    font: 500 11px/25px var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif !important;
 }
 
 .office-ribbon .office-font-select {
@@ -861,7 +861,7 @@ body.pagination-v2-ready .office-ribbon .office-ribbon-group {
     border-radius: 4px;
     color: #303030;
     cursor: pointer;
-    font: 700 13px/1 "Segoe UI", sans-serif;
+    font: 700 13px/1 var(--file-platform-font-prefix,) "Segoe UI", sans-serif;
 }
 
 .office-color-button:hover {
@@ -1014,7 +1014,7 @@ body.pagination-v2-ready .pagination-overflow {
     border-radius: 4px;
     color: #1d4ed8;
     background: #eff6ff;
-    font: 600 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 600 10px/1.4 var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     pointer-events: none;
 }
 
@@ -1028,7 +1028,7 @@ body.pagination-v2-ready .pagination-overflow {
     color: #991b1b;
     background: #fee2e2;
     content: "存在无法自动拆分的超长内容";
-    font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 600 11px/1.4 var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .pagination-status {
@@ -1147,8 +1147,8 @@ body.pagination-v2-ready #document-wrapper [contenteditable="true"] {
     transition: background-color 120ms ease, box-shadow 120ms ease !important;
 }
 
-body.pagination-v2-ready .editable-table td[contenteditable="true"],
-body.pagination-v2-ready .editable-table th[contenteditable="true"] {
+body.pagination-v2-ready .editable-table td:is([contenteditable="true"], [data-editor-original-contenteditable="true"]),
+body.pagination-v2-ready .editable-table th:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
     min-height: 1.5em !important;
     margin: 0 !important;
     padding: 0.4rem 0.6rem !important;
@@ -1264,7 +1264,7 @@ body.pagination-column-resizing * {
     background: #fff;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
     color: #242424;
-    font: 400 12.5px/1.35 "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 400 12.5px/1.35 var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     letter-spacing: 0;
 }
 
@@ -1378,7 +1378,7 @@ body.pagination-column-resizing * {
     color: #242424;
     background: #fff;
     cursor: pointer;
-    font: 400 12.5px/1.25 "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 400 12.5px/1.25 var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     letter-spacing: 0;
     text-align: left;
     white-space: nowrap;
@@ -1491,7 +1491,7 @@ body.pagination-v2-ready #rt-toolbar.office-mini-toolbar {
     color: #242424 !important;
     background: #fff !important;
     box-shadow: 0 5px 16px rgba(0, 0, 0, 0.2) !important;
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif !important;
+    font-family: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif !important;
 }
 
 .office-mini-toolbar select {
@@ -1646,8 +1646,8 @@ body.pagination-v2-ready .sipoc-table td {
     letter-spacing: 0 !important;
 }
 
-body.pagination-v2-ready .sipoc-table td[contenteditable="true"],
-body.pagination-v2-ready .sipoc-table th[contenteditable="true"] {
+body.pagination-v2-ready .sipoc-table td:is([contenteditable="true"], [data-editor-original-contenteditable="true"]),
+body.pagination-v2-ready .sipoc-table th:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
     margin: 0 !important;
     border-radius: 0 !important;
     outline: 0 !important;
@@ -1676,7 +1676,7 @@ body.pagination-v2-ready .sipoc-table th.cell-selected {
     background: #fff;
     box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
     color: #1e293b;
-    font: 600 12px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font: 600 12px/1.35 var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     letter-spacing: 0;
 }
 
@@ -1830,7 +1830,7 @@ body.pagination-v2-ready .office-ribbon {
     color: #242424;
     background: transparent;
     cursor: pointer;
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-family: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     letter-spacing: 0;
 }
 
@@ -1886,7 +1886,7 @@ body.pagination-v2-ready .office-ribbon {
     border-radius: 4px;
     color: #242424;
     background: #fff;
-    font: 500 12px/34px "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 500 12px/34px var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     letter-spacing: 0;
 }
 
@@ -1926,7 +1926,7 @@ body.pagination-v2-ready .office-ribbon {
     color: #242424;
     background: transparent;
     cursor: pointer;
-    font: 700 15px/1 "Segoe UI", sans-serif;
+    font: 700 15px/1 var(--file-platform-font-prefix,) "Segoe UI", sans-serif;
 }
 
 .office-command-color.is-highlight {
@@ -1983,7 +1983,7 @@ body.pagination-v2-ready .office-ribbon {
     color: #242424;
     background: transparent;
     cursor: pointer;
-    font: 500 11px/1 "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 500 11px/1 var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     white-space: nowrap;
 }
 
@@ -2186,7 +2186,7 @@ body.pagination-v2-ready #rt-toolbar.office-mini-toolbar {
     border-radius: 5px;
     color: #242424;
     box-shadow: 0 12px 32px rgba(31, 41, 55, 0.24);
-    font: 500 12px/1.25 "Segoe UI", "Microsoft YaHei", sans-serif;
+    font: 500 12px/1.25 var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
 }
 
 .pagination-editor-menu-section + .pagination-editor-menu-section {
@@ -2323,7 +2323,7 @@ body.pagination-v2-ready #rt-toolbar.office-mini-toolbar {
     color: #242424;
     background: #fff;
     box-shadow: 0 12px 32px rgba(31, 41, 55, 0.24);
-    font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-family: var(--file-platform-font-prefix,) "Segoe UI", "Microsoft YaHei", sans-serif;
     letter-spacing: 0;
 }
 
@@ -2481,7 +2481,7 @@ body.pagination-v2-ready #rt-toolbar.office-mini-toolbar {
     border: 1px solid #aeb4bc;
     border-radius: 3px;
     outline: 0;
-    font: 500 13px/1 "Segoe UI", sans-serif;
+    font: 500 13px/1 var(--file-platform-font-prefix,) "Segoe UI", sans-serif;
 }
 
 .office-batch-row-count input:focus {
@@ -2800,7 +2800,7 @@ body.pagination-dock-rail #document-wrapper {
     }
 
     /* Keep the screen box model. Only interactive decoration is removed. */
-    [contenteditable="true"]:not(td):not(th) {
+    :is([contenteditable="true"], [data-editor-original-contenteditable="true"]):not(td):not(th) {
         min-height: 1.5em !important;
         border-radius: 4px !important;
         background: transparent !important;
@@ -2814,7 +2814,7 @@ body.pagination-dock-rail #document-wrapper {
 
     body.pagination-v2-ready
         #document-wrapper
-        h1.page-title[contenteditable="true"] {
+        h1.page-title:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         min-height: 1.5em !important;
         margin: 1rem 0 0.25rem !important;
         padding: 0 !important;
@@ -2826,7 +2826,7 @@ body.pagination-dock-rail #document-wrapper {
 
     body.pagination-v2-ready
         #document-wrapper
-        h2.section-title[contenteditable="true"] {
+        h2.section-title:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         min-height: 1.5em !important;
         margin: 0.75rem 0 0.25rem !important;
         padding: 0 !important;
@@ -3283,8 +3283,8 @@ body.pagination-v2-ready
 
 @media screen {
     body.pagination-v2-ready .office-ribbon {
-        width: 100vw !important;
-        max-width: 100vw !important;
+        width: 100% !important;
+        max-width: 100% !important;
         overflow: hidden !important;
     }
 
@@ -3479,7 +3479,7 @@ body.pagination-v2-ready
 /* v21: one aligned Office-style command surface with no detached side actions. */
 @media screen {
     body.pagination-v2-ready .office-commandbar {
-        display: block !important;
+        display: flex !important;
         width: 100% !important;
         height: 84px !important;
         padding: 0 8px !important;
@@ -3492,8 +3492,34 @@ body.pagination-v2-ready
         display: none !important;
     }
 
+    .office-scroll-control:not([hidden]) {
+        display: inline-grid;
+        place-items: center;
+        flex: 0 0 28px;
+        align-self: stretch;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--office-ui-blue);
+        cursor: pointer;
+    }
+
+    .office-scroll-control[aria-disabled="true"] {
+        opacity: .35;
+        cursor: default;
+    }
+
+    .office-scroll-control:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -3px;
+    }
+
+    .office-scroll-control[data-tool-scroll="next"] svg {
+        transform: rotate(180deg);
+    }
+
     body.pagination-v2-ready .office-commandbar-tools {
-        width: 100% !important;
+        flex: 1 1 0;
         height: 84px !important;
         max-width: 100% !important;
         margin: 0 !important;
@@ -3546,9 +3572,10 @@ body.pagination-v2-ready
     body.pagination-v2-ready
         .office-format-group
         > :is(.office-font-select, .office-size-select) {
-        width: 102px !important;
-        min-width: 102px !important;
-        max-width: 102px !important;
+        width: max-content !important;
+        min-width: 70px !important;
+        max-width: none !important;
+        padding-inline: 7px !important;
     }
 
     body.pagination-v2-ready
@@ -3561,10 +3588,7 @@ body.pagination-v2-ready
 @media screen and (max-width: 1700px) {
     body.pagination-v2-ready
         .office-tool-group
-        > :is(.office-module-select, #insert-module-btn),
-    body.pagination-v2-ready
-        .office-format-group
-        > :is(.office-font-select, .office-size-select) {
+        > :is(.office-module-select, #insert-module-btn) {
         width: 66px !important;
         min-width: 66px !important;
         max-width: 66px !important;
@@ -3787,9 +3811,9 @@ body.pagination-v2-ready
     body.pagination-v2-ready
         .office-select-control
         > .office-command-select {
-        width: auto !important;
-        min-width: 0 !important;
-        max-width: 61px !important;
+        width: max-content !important;
+        min-width: max-content !important;
+        max-width: none !important;
         height: 32px !important;
         min-height: 32px !important;
         max-height: 32px !important;
@@ -3807,9 +3831,9 @@ body.pagination-v2-ready
     body.pagination-v2-ready
         .office-file-group
         > .office-access-control {
-        width: 90px !important;
+        width: auto !important;
         min-width: 90px !important;
-        max-width: 90px !important;
+        max-width: none !important;
     }
 
     body.pagination-v2-ready
@@ -3825,9 +3849,9 @@ body.pagination-v2-ready
     body.pagination-v2-ready
         .office-insert-group
         > :is(.office-module-control, #insert-module-btn) {
-        width: 96px !important;
+        width: auto !important;
         min-width: 96px !important;
-        max-width: 96px !important;
+        max-width: none !important;
     }
 
     body.pagination-v2-ready

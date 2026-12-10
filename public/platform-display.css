@@ -1,0 +1,56 @@
+:root {
+    --platform-view-scale: 1;
+    --platform-full-height: calc(100vh / var(--platform-view-scale));
+    --platform-full-dvh: calc(100dvh / var(--platform-view-scale));
+    --platform-full-width: calc(100vw / var(--platform-view-scale));
+}
+
+/* Preserve existing Windows document typography inside the A4 canvas. */
+:root[data-platform-os="windows"][data-font-surface="editor"] {
+    --file-platform-preferred-font: "PingFang Relaxed SC", "开苹方-简", "開蘋方-簡";
+    --file-platform-font-prefix: var(--file-platform-preferred-font),;
+}
+
+:where(:root[data-platform-os="windows"], :root[data-font-surface="platform"]) :where(button, input, select, textarea) {
+    font-family: inherit;
+}
+
+@media screen {
+    /* Interface type is shared across operating systems. Keep the editor scope
+       on controls so saved content, formulas and the printable pages use their
+       document fonts. */
+    :root[data-font-surface="platform"],
+    :root[data-font-surface="editor"] :is(.no-print, .rich-toolbar, .block-toolbar,
+        .table-controls, .image-gallery-header, .action-overlay, .action-buttons,
+        #comment-panel, #comment-input-popup, #comment-add-btn, #editor-load-state) {
+        --file-platform-preferred-font: "HarmonyOS Sans Platform UI";
+        --file-platform-font-prefix: var(--file-platform-preferred-font),;
+        --office-ui-font: var(--file-platform-preferred-font), sans-serif;
+    }
+    :root[data-font-surface="platform"] :is(body, input, textarea, select, button,
+        pre, code, kbd, .ul-brand__en),
+    :root[data-font-surface="editor"] :is(.no-print, .rich-toolbar, .block-toolbar,
+        .table-controls, .image-gallery-header, .action-overlay, .action-buttons,
+        #comment-panel, #comment-input-popup, #comment-add-btn, #editor-load-state),
+    :root[data-font-surface="editor"] :is(.no-print, .rich-toolbar, .block-toolbar,
+        .table-controls, .action-overlay, .action-buttons, #comment-panel, #comment-input-popup)
+        :is(button, input, select, option, textarea, .font-sans, code, kbd, pre) {
+        font-family: "HarmonyOS Sans Platform UI", sans-serif;
+    }
+
+    :root .platform-font-license {
+        display: block;
+        padding: .4em .6em;
+        color: inherit;
+        font-size: .875em;
+    }
+
+    :root[data-platform-display="root"] {
+        --platform-view-scale: .8;
+        zoom: var(--platform-view-scale);
+    }
+}
+
+.platform-font-license {
+    display: none;
+}

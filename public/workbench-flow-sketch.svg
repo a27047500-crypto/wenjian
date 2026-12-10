@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="74" viewBox="0 8 800 74" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>同一份文件依次编制、审核、批准、发布，再将旧版作废归档</title>
+  <style>
+    .line { stroke: #45627d; stroke-width: 1.8 }
+    .detail { stroke: #7494ac; stroke-width: 1.35 }
+    .fine { stroke: #a5bed0; stroke-width: 1.2 }
+    .white { fill: #fff }
+    .blue { fill: #d7ecff }
+    .mint { fill: #ddf2e9 }
+    .cream { fill: #ffedcf }
+    .steel { fill: #e9f1f6 }
+    .eye { fill: #39566e; stroke: none }
+    .action { animation-duration: 11s; animation-iteration-count: infinite; animation-timing-function: ease-in-out }
+    .sheet { transform: translate(398px,56px); animation-name: journey }
+    .ink-line { animation-name: write-line }
+    .writing-arm { transform-origin: 48px 54px; animation-name: write }
+    .review-lens { transform-origin: 202px 61px; animation-name: inspect }
+    .approval-die { animation-name: approve }
+    .sent-letter { animation-name: send }
+    .archive-lid { transform-origin: 750px 56px; animation-name: open-lid }
+    .mark-review { animation-name: reviewed }
+    .mark-ok { animation-name: approved }
+    .mark-void { animation-name: voided }
+    @keyframes journey {
+      0%,2% { transform: translate(80px,59px) rotate(-9deg); opacity: 0 }
+      4%,14% { transform: translate(80px,59px) rotate(-9deg); opacity: 1 }
+      17% { transform: translate(148px,46px) rotate(-5deg) }
+      22%,32% { transform: translate(240px,53px) rotate(-5deg) }
+      35% { transform: translate(308px,44px) rotate(4deg) }
+      40%,50% { transform: translate(398px,57px) rotate(0deg) }
+      55% { transform: translate(475px,44px) rotate(-4deg) }
+      61%,69% { transform: translate(558px,47px) rotate(0deg) }
+      74% { transform: translate(630px,35px) rotate(4deg) }
+      80%,88% { transform: translate(717px,39px) rotate(-8deg); opacity: 1 }
+      94% { transform: translate(726px,57px) rotate(0deg); opacity: 1 }
+      97%,100% { transform: translate(729px,64px) rotate(0deg); opacity: 0 }
+    }
+    @keyframes write { 0%,4%,15%,100% { transform: rotate(0) } 6%,10% { transform: rotate(5deg) } 8%,12% { transform: rotate(-4deg) } }
+    @keyframes write-line { 0%,3% { stroke-dasharray: 0 23 } 14%,98% { stroke-dasharray: 23 0 } }
+    @keyframes inspect { 0%,21%,34%,100% { transform: rotate(0) } 25% { transform: rotate(-5deg) } 29% { transform: rotate(3deg) } }
+    @keyframes approve { 0%,41%,52%,100% { transform: translateY(0) } 45%,47% { transform: translateY(7px) } }
+    @keyframes send { 0%,60%,73%,100% { opacity: 0; transform: translate(-8px,4px) } 62% { opacity: 1; transform: translate(0,0) } 70% { opacity: 1; transform: translate(25px,-9px) } 72% { opacity: 0; transform: translate(28px,-10px) } }
+    @keyframes open-lid { 0%,77%,96%,100% { transform: rotate(0) } 83%,91% { transform: rotate(14deg) } }
+    @keyframes reviewed { 0%,26% { opacity: 0 } 30%,100% { opacity: 1 } }
+    @keyframes approved { 0%,45% { opacity: 0 } 47%,100% { opacity: 1 } }
+    @keyframes voided { 0%,82% { opacity: 0 } 87%,100% { opacity: 1 } }
+    @media (prefers-reduced-motion: reduce) { .action { animation: none } .sent-letter,.mark-void { opacity: 0 } }
+  </style>
+  <defs>
+    <g id="envelope" class="line">
+      <rect x="-9" y="-5.8" width="18" height="11.6" rx="1.8" fill="#fff"/>
+      <path d="m-8 -4 7.2 5.8q.8.6 1.6 0L8-4" class="detail"/>
+    </g>
+  </defs>
+
+  <!-- A single counter, with its front edge and both end caps in frame. -->
+  <path d="M11 78c163 2 619 2 777 0" stroke="#d6e3ed" stroke-width="3.2"/>
+  <path d="M10 69h779q3 0 3 2.3t-3 2.4H10q-3 0-3-2.4T10 69Z" fill="#deebf4" class="line"/>
+  <path d="M18 74v5m763-5v5" class="line"/>
+
+  <g id="drafting" data-stage="编制" data-center="80" class="line">
+    <title>文件编制：执笔起草</title>
+    <!-- A small pen caddy, seated dome writer, and a wide document on screen. -->
+    <path d="m10 54 3 13h11l2-13Z" class="steel"/>
+    <path d="m15 54-2-14 2-2 3 16m2 0 3-18 2 1.5-2 16.5" fill="#ffd591"/>
+    <path d="M28 66q1-7 3-8l5-3 12 .5 8 6 4 5" class="blue"/>
+    <path d="M29 52q-3-6-2-13 2-15 17-15 12 0 17 12 3 9-2 16-4 6-14 6-11 0-16-6Z" fill="#a8d7f8"/>
+    <path d="M35 36q9-5 18-2 6 2 7 10 .5 9-11 9-9 0-14-5-5-6 0-12Z" class="white"/>
+    <path d="m42 40 1.5 2m7-2 2 1.8m-5 4.7q2 1.6 4-.2" class="line" stroke-width="1.45"/>
+    <ellipse cx="29.7" cy="42" rx="3.4" ry="5.5" class="cream"/>
+    <path d="M32 56q-2 2-2 6" class="detail"/>
+    <path d="m59 66 9-7 14-1 9 2 15-2 10 6-23 4-11-1-23 2Z" class="white"/>
+    <path d="m81 59 2 4m7 .5 12-2" class="fine"/>
+    <g class="writing-arm action">
+      <path d="M47 54q5 1 10 7l10-2 3-2 4 .7.8 3.3-6.8 3.2q-9 3-14.5 1.2L44 59" class="blue"/>
+      <path d="m68 54 3-1 5.7 11.5-2.2-1Z" fill="#f4af66"/>
+    </g>
+    <path d="m94 52 3-32q.3-3 3-3h39q3 0 2.6 3l-3 31.5q-.3 3-3 3h-39q-3 0-2.6-2.5Z" class="blue"/>
+    <path d="m99 49 2.5-27h35L134 49Z" class="white"/>
+    <path d="m106 29 17 .1m-17.5 5 23 .1m-24 5 13 .1" class="detail"/>
+    <path d="m105 44 6-.5 2-2 2 2 3-1" stroke="#478bba" stroke-width="1.65"/>
+    <path d="m94 55-6 3h47l4-3" class="steel"/>
+    <path d="m142 65 11-.3m-8-3 6-.1" class="fine"/>
+  </g>
+
+  <g id="reviewing" data-stage="审核" data-center="240" class="line">
+    <title>文件审核：放大核对记录并勾选</title>
+    <!-- A small long-faced reader beside a large tilted checklist. -->
+    <path d="M170 66q1-8 8-11l12 .4q8 4 10 12" fill="#e6efe8"/>
+    <path d="m173 58 7 6 4-4 4 4 4-7" class="detail"/>
+    <path d="m177 53 2.5 5 6-.2 2-5" class="white"/>
+    <rect x="166" y="29" width="32" height="26" rx="6" fill="#d7eadf" transform="rotate(-5 182 42)"/>
+    <path d="m169 39 9-.5 1.5 6-8 .6Zm14-.8 9-.5 1 6-8 .6Zm-4 1.8 4-1m-1 10 4-.6" class="line" fill="#fff"/>
+    <path d="m165 41-3 1 .4 4 3-.5" class="mint"/>
+    <path d="M199 65q1-4 4-6l5-2" class="detail"/>
+    <path d="m210 62 6-36q.4-3 3.5-3l29.5 1.5q3 .3 2.5 3L246 64Z" fill="#c5ded2"/>
+    <path d="m215 60 5-31 26.5 1L242 61Z" class="white"/>
+    <path d="m224 26 .4-4 12 .5-.6 4Z" fill="#91beac"/>
+    <path d="m223 37 1.5 1.6 2.5-3.4m3 2.8 9 .5m-17 4.5 1.4 1.7 2.6-3.7m3 3 8 .4" class="detail"/>
+    <path d="m212 65 38 1" class="detail"/>
+    <path d="M268 63V29q0-3 3-3h25l8 8v30Z" class="white"/>
+    <path d="M297 26v8h7m-31 5h22m-22 5h17m-17 5h19" class="fine"/>
+    <path d="m261 61 5-24h4m-13 22 2-7" class="detail"/>
+    <path d="m257 57 5 10h40l8-10h-12l-4 4h-20l-4-4Z" class="mint"/>
+    <circle cx="293" cy="14.65" r="5.8" fill="#fdfefe" stroke="#91b4c9" stroke-width="1.3"/>
+    <path d="m290.5 14.65 1.8 1.7 3-3.5" stroke="#56a78d" stroke-width="1.35"/>
+  </g>
+
+  <g id="approving" data-stage="批准" data-center="400" class="line">
+    <title>文件批准：加盖审批章</title>
+    <!-- Hand press with an exposed moving die and a visible stamped impression. -->
+    <path d="M319 63h31v4h-31Zm2-5h30v5h-30Zm-4-5h30v5h-30Z" class="white"/>
+    <path d="m320 55 23 .1m-18 5h23" class="fine"/>
+    <path d="m322 52 7-7h23l-6 7Z" class="blue"/>
+    <path d="M353 66q0-4 4-4h67q4 0 4 4v1h-75Z" fill="#c8d9e7"/>
+    <path d="M360 61V27q0-5 5-5h28l4 6h-22q-4 0-4 4v29Z" fill="#f4c88a"/>
+    <path d="M359 24q1-7 8-7h31q5 0 7 3l3 5-3 5h-37" fill="#ffe5af"/>
+    <path d="m375 16 25-6 14 2 .3 3-35 6" class="steel"/>
+    <rect x="409" y="10" width="20" height="6.5" rx="3.25" fill="#e89c63" transform="rotate(8 409 10)"/>
+    <path d="M387 29h19v9h-19Z" fill="#ead2b2"/>
+    <path d="m389 38 13 .1" class="detail"/>
+    <path d="m379 60 5-5h23l6 5Z" class="white"/>
+    <ellipse cx="397" cy="58" rx="4" ry="1.5" fill="#d7efe6" stroke="#5b9e87" stroke-width="1"/>
+    <g class="action approval-die">
+      <path d="M392 38h9v8h-9Z" class="steel"/>
+      <path d="M386 46q2-4 6-4h8q4 0 7 4l1 4h-24Z" fill="#63899e"/>
+      <path d="M384 50h24v2h-24Z" fill="#a5c4c7"/>
+    </g>
+    <path d="m432 60 3-23h24l6 7-3 20Z" class="white"/>
+    <path d="m458 37-.5 7h7m-25 0h12m-12 4h11" class="fine"/>
+    <circle cx="450" cy="54" r="6" fill="#ddf2e9" stroke="#60a38a" stroke-width="1.4"/>
+    <path d="m447 54 2 2 3.5-4" stroke="#4a9679" stroke-width="1.4"/>
+    <path d="m429 65 32 .6 6-2" class="detail"/>
+  </g>
+
+  <g id="publishing" data-stage="发布" data-center="560" class="line">
+    <title>文件发布：通过发件槽分送到收件端</title>
+    <!-- A wheeled courier feeds an oversize open envelope. -->
+    <path d="M476 66h8m-4-4h6" class="fine"/>
+    <path d="m488 56 5-8h14l9 10-3 7h-22Z" fill="#b6dbc9"/>
+    <path d="m491 51 17 12" stroke="#af886a" stroke-width="2"/>
+    <rect x="487" y="54" width="10" height="8" rx="2" fill="#edc393"/>
+    <rect x="489" y="61" width="29" height="5" rx="2.5" fill="#94b8b5"/>
+    <circle cx="494" cy="66" r="3.3" fill="#536d7e"/><circle cx="512" cy="66" r="3.3" fill="#536d7e"/>
+    <path d="m490 36 18-2 5 4q4 13-9 15-10 .8-14-6Z" class="white"/>
+    <path d="M485 38q0-7 12-12 7-3 11 1l6 5 5 2-3 3q-10-2-24 4Z" fill="#89c8b1"/>
+    <path d="m488 37 22-5m-8 11 2-1m4 4 2-1.5m-8 3q2.5 1.8 5 0" class="line" stroke-width="1.25"/>
+    <path d="m507 52 11 3 7-4 3 2q-8 9-13 7l-9-3" class="mint"/>
+    <path d="M530 48q-.5-2 1.7-3.4l20-14q2.3-1.5 4.8 0l21 14.5V65H531Z" fill="#cae5f8"/>
+    <path d="m537 50 1-20 25-1 6.5 5.5-.4 18Z" class="white"/>
+    <path d="m562 29 .1 6h6m-26 3h14m-14 4h11" class="fine"/>
+    <path d="m531 46 20 13 5 .1L578 45v20.5q0 2-2 2h-43q-2 0-2-2Z" fill="#dceffe"/>
+    <path d="m533 64 15-10m27 10-16-10" class="detail"/>
+    <path d="M582 48h8q3 0 5-3l7-12q1.5-3 5-3h6m-31 23h31m-18-5 8 12q1 2 4 2h6" stroke="#7ca6bd" stroke-width="1.4"/>
+    <path d="m609 28 4 2-4 2m0 19 4 2-4 2m0 5 4 2-4 2" class="detail"/>
+    <use href="#envelope" transform="translate(625 30) rotate(-6)"/>
+    <use href="#envelope" transform="translate(628 48) rotate(3)"/>
+    <use href="#envelope" transform="translate(624 64)"/>
+    <g class="sent-letter action"><use href="#envelope" transform="translate(583 45) scale(.7)"/></g>
+  </g>
+
+  <g id="retiring" data-stage="作废" data-center="720" class="line">
+    <title>文件作废：旧版划销后锁入作废档案盒</title>
+    <!-- Retained cross-marked copies, a hinged archive case, and a padlock. -->
+    <path d="m653 59 2-26 20-2 7 6-2 23Z" fill="#e8eef4"/>
+    <path d="m659 59 2-30 21 1 5 6-1 27Z" class="white"/>
+    <path d="m680 30 .2 6h7m-22 4h13m-13 4h11" class="fine"/>
+    <path d="m664 51 16-8m-16 0 15 9" stroke="#cb8d7c" stroke-width="1.9"/>
+    <path d="m648 57 3 10h34l6-10h-7l-4 3h-16l-4-3Z" class="steel"/>
+    <path d="m687 62 14-6h54l10 6-4 5h-72Z" fill="#c0d2de"/>
+    <path d="M695 45q0-3 3-3h49q3 0 3 3v16h-55Z" fill="#a9bfca"/>
+    <path d="m701 52 1-26 20-2 7.5 8-.5 21Z" class="white"/>
+    <path d="m722 24 .4 8 7 .2m-23 4.8 15-1.5" class="fine"/>
+    <path d="m706 42 15-8m-14 0 14 9" stroke="#c87e71" stroke-width="1.85"/>
+    <path d="M755 65h19v-3h-19m3-3 14 .5" class="fine"/>
+  </g>
+
+  <!-- The same blue folded corner and brass eyelet stay on the moving original. -->
+  <g class="sheet action">
+    <path d="M-13-10h19l7 6v13q0 2-2 2h-23q-1 0-1-2Z" class="line white"/>
+    <path d="M6-10v6h7" fill="#8bc7ee" stroke="#527c9b" stroke-width="1.25"/>
+    <circle cx="-8.5" cy="-5.7" r="1.5" fill="#eab15f"/>
+    <path d="m-5.8-5.5 7 .1" class="fine"/>
+    <path d="m-8-1 10 .1m-10 3 7 .1" class="detail ink-line action"/>
+    <path d="m-7 6 1.8 1.3L-2 4" stroke="#56957f" stroke-width="1.4" class="mark-review action"/>
+    <circle cx="6" cy="4" r="3.1" fill="#d4eee4" stroke="#65a68b" stroke-width="1.1" class="mark-ok action"/>
+    <path d="M-8-3 8 7M8-3-8 7" stroke="#bd786a" stroke-width="1.6" class="mark-void action"/>
+  </g>
+
+  <g class="review-lens action line">
+    <path d="m191 55 11 4 15-11 3 3-13 13q-3 2-6 1l-11-4" class="mint"/>
+    <path d="m215 53 12-12" stroke="#45627d" stroke-width="5"/>
+    <path d="m216 52 10-10" stroke="#92bad2" stroke-width="2"/>
+    <circle cx="236" cy="36" r="12" fill="#e7f6fb" fill-opacity=".85"/>
+    <path d="m230 36 3.5 3.5 7-8" stroke="#63a58b" stroke-width="2"/>
+    <path d="M227 34q1-5 5-6" stroke="#fff" stroke-width="1.8"/>
+  </g>
+
+  <g class="line">
+    <path d="m693 55 4 11q.5 2 3 2h47q2 0 3-2l4-11Z" fill="#b9d4da"/>
+    <path d="M695 55h58v4h-58Z" fill="#d8e7e9"/>
+    <path d="M716 53v-2.3q0-4 4-4t4 4V53" stroke="#647f8c" stroke-width="1.7"/>
+    <rect x="714.8" y="53" width="10.5" height="8.5" rx="2" fill="#ffdc99"/>
+    <path d="M720 56.5v2" stroke-width="1.2"/>
+    <path d="m754 52 12-5m-9 9 10-.5" class="fine"/>
+    <path d="M750 54h-22l-7 2h-27l4-4h51Z" class="archive-lid action" fill="#d3e4e8"/>
+  </g>
+</svg>

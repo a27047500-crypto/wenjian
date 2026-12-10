@@ -1,0 +1,20 @@
+/* The sky belongs to the greeting and follows its existing place in the header. */
+#workbenchGreeting[data-sky] {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 10px 14px 10px 67px;
+  border-radius: 14px;
+  background-color: #eaf3fc;
+  background-image: url("./workbench-sky.svg#day"), linear-gradient(105deg, #daebf9, #f0f6fc 76%);
+  background-position: left 2px center, center;
+  background-repeat: no-repeat;
+  background-size: 62px auto, 100% 100%;
+  color: var(--dcc-ink-2, #425a76);
+  line-height: 1.45;
+  white-space: nowrap;
+}
+#workbenchGreeting[data-sky="night"] {
+  background-color: #425d82;
+  background-image: url("./workbench-sky.svg#night"), linear-gradient(105deg, #31496d, #49668c);
+  color: #f6f8fd;
+}

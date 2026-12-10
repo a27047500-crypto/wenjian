@@ -1,0 +1,192 @@
+/* The platform keeps the board's screen scale, navigation and content edges. */
+body.portal-match-v3:has(.shell[data-portal-view]) {
+  --font-ui: var(--wb-font);
+}
+
+body.portal-match-v3 .shell[data-portal-view]:not(.special-view-active) {
+  --module-toolbar-height: 44px;
+  --module-top-inset: 12px;
+  --module-bottom-inset: 4px;
+  --module-side-inset: 4px;
+}
+
+body.portal-match-v3 .shell[data-portal-view]:not(.special-view-active) > .portal-shell-body {
+  padding-block-start: calc(var(--portal-workspace-edge-gap) / 2 + var(--module-top-inset));
+  padding-block-end: calc(var(--portal-workspace-edge-gap) + var(--module-bottom-inset));
+  padding-inline-end: calc(var(--special-board-shell-gutter) + var(--module-side-inset));
+  column-gap: calc(var(--special-board-shell-gutter) + var(--module-side-inset));
+}
+
+body.portal-match-v3 .shell[data-portal-view]:not(.special-view-active) .portal-workspace {
+  --bg: var(--wb-bg);
+  --text: var(--wb-ink);
+  --muted: var(--wb-muted);
+  --soft-text: var(--wb-muted);
+  --line: var(--wb-line);
+  --accent: var(--wb-accent);
+  --accent-dark: var(--wb-accent);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #c3cbd4 transparent;
+  background: var(--wb-bg);
+  color: var(--wb-ink);
+  font: var(--wb-type-body);
+}
+
+body.portal-match-v3 .shell[data-portal-view] .portal-workspace > .dashboard {
+  width: 100%;
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.portal-match-v3 .shell[data-portal-view] .dashboard > .main-panel {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Match the first divider in each file module to the navigation header. */
+.shell[data-portal-view]:not(.special-view-active) .portal-sidebar { border-block-start: 1px solid transparent; }
+.shell[data-portal-view]:not(.special-view-active) .portal-sidebar-head { height: var(--module-toolbar-height); }
+
+/* The whole header is the navigation toggle, including its visible label. */
+#portalSidebarToggle {
+  width: 100%;
+  margin: 0;
+  border-inline: 0;
+  border-top: 0;
+  color: rgba(255,255,255,.8);
+  cursor: pointer;
+}
+#portalSidebarToggle .portal-icon { width: 18px; height: 18px; }
+#portalSidebarToggle[aria-expanded="false"] .portal-icon { transform: rotate(180deg); }
+.portal-nav-badge[hidden] { display: none !important; }
+
+body.portal-match-v3 .shell[data-portal-view] #portalSidebarToggle:focus-visible,
+body.portal-match-v3 .shell[data-portal-view] .portal-nav-item:focus-visible,
+body.portal-match-v3 .shell[data-portal-view] .portal-account-trigger:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+body.portal-match-v3 .shell[data-portal-view] .portal-account-menu {
+  border: 1px solid var(--wb-line);
+  border-radius: var(--ios-control-radius);
+}
+body.portal-match-v3 .shell[data-portal-view] .portal-workspace :focus-visible {
+  outline-color: var(--wb-accent);
+}
+
+@media (max-width:899px) {
+  body.portal-match-v3 .shell[data-portal-view]:not(.special-view-active) {
+    --module-top-inset: 8px;
+  }
+  body.portal-match-v3 .shell[data-portal-view] .portal-nav-badge {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 13px;
+    height: 13px;
+    padding-inline: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell[data-portal-view] :is(.portal-sidebar,.portal-shell-body) { transition: none; }
+}
+
+/* Dialogs entered from the five file modules share their surface and type roles. */
+body.portal-match-v3:has(.shell[data-portal-view]:not(.special-view-active))
+:is(#templateOverlay, #reviewOverlay, #historyOverlay, #portalCommandOverlay, #platformAnnouncementOverlay) {
+  --accent: var(--wb-accent);
+  --text: var(--wb-ink);
+  --muted: var(--wb-muted);
+  --line: var(--wb-line);
+  font: var(--wb-type-body);
+}
+body.portal-match-v3.logged-in :is(#templateOverlay,#reviewOverlay,#historyOverlay,#portalCommandOverlay,#platformAnnouncementOverlay) .portal-dialog {
+  border: 1px solid var(--wb-line);
+  border-radius: var(--ios-panel-radius);
+  background: var(--wb-surface);
+}
+body.portal-match-v3.logged-in :is(#templateOverlay,#reviewOverlay,#historyOverlay,#portalCommandOverlay,#platformAnnouncementOverlay) .portal-dialog-head {
+  min-height: 44px;
+  border-bottom: 1px solid var(--wb-line);
+}
+body.portal-match-v3.logged-in :is(#templateOverlay,#reviewOverlay,#historyOverlay,#portalCommandOverlay,#platformAnnouncementOverlay) .portal-dialog-title h3 {
+  font: var(--wb-type-heading);
+  color: var(--wb-ink);
+}
+body.portal-match-v3.logged-in #templateOverlay .template-option {
+  border-radius: var(--ios-control-radius);
+  border-color: var(--wb-line);
+}
+body.portal-match-v3.logged-in #templateOverlay .template-option:not(:disabled):is(:hover,:focus-visible) {
+  color: var(--wb-accent);
+  background: var(--wb-blue-tint);
+  border-color: var(--wb-blue-edge);
+}
+body.portal-match-v3.logged-in #templateOverlay .template-option strong { font: var(--wb-type-heading); }
+body.portal-match-v3.logged-in #templateOverlay .template-option p { font: var(--wb-type-control); color: var(--wb-muted); }
+body.portal-match-v3.logged-in #portalCommandOverlay .portal-command-input { border-radius: 8px; font: var(--wb-type-body); }
+body.portal-match-v3.logged-in #portalCommandOverlay .portal-command-input:focus {
+  border-color: var(--wb-blue-mid);
+  box-shadow: 0 0 0 2px var(--wb-blue-tint);
+}
+body.portal-match-v3.logged-in #portalCommandOverlay .portal-command-actions button { border-radius: 8px; font: var(--wb-type-control); }
+body.portal-match-v3.logged-in #portalCommandOverlay .portal-command-confirm:not(.danger) {
+  color: white;
+  border-color: var(--wb-accent);
+  background: var(--wb-accent);
+}
+@media (max-width:600px) {
+  body.portal-match-v3.logged-in #templateOverlay .template-body { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Announcements share the signed-in red bar with the workspace tabs and search. */
+body.portal-match-v3 .shell[data-portal-view] > .topbar:has(.portal-news:not([hidden])) {
+  grid-template-columns: var(--portal-sidebar-width) minmax(0, 1fr) auto auto;
+}
+.portal-news {
+  display: flex; align-items: center; gap: 3px; min-width: 0;
+  width: clamp(175px, 20vw, 310px); padding-inline: 8px; color: white; box-sizing: border-box;
+}
+.portal-news[hidden], .portal-news [hidden] { display: none; }
+.portal-news button {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 0;
+  padding: 0; border: 0; border-radius: 5px; box-shadow: none; color: inherit; background: transparent;
+  cursor: pointer; font: 400 var(--wb-body,12px)/1.4 var(--wb-font,system-ui);
+}
+.portal-news button:is(:hover,:focus-visible) { background: rgb(255 255 255 / 12%); }
+.portal-news button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.portal-news .portal-news-open { flex: 1; gap: 7px; height: 32px; padding: 0 5px; justify-content: flex-start; }
+.portal-news-open svg { flex: none; }
+.portal-news-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-news .portal-news-pause { flex: none; width: 28px; height: 30px; }
+.portal-news-pause svg { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.portal-news-pause .news-play-mark, .portal-news-pause[aria-pressed=true] .news-pause-mark { display: none; }
+.portal-news-pause[aria-pressed=true] .news-play-mark { display: block; }
+@media (max-width: 899px) {
+  body.portal-match-v3 .shell[data-portal-view] > .topbar:has(.portal-news:not([hidden])) {
+    grid-template-columns: 85px minmax(0,1fr) auto; grid-template-rows: 48px 28px; height: auto;
+  }
+  .portal-news { grid-column: 1/-1; grid-row: 2; width: 100%; height: 28px; padding: 0 6px; border-top: 1px solid rgb(255 255 255 / 18%); }
+  .portal-news .portal-news-open, .portal-news .portal-news-pause { height: 26px; }
+}
+@media (max-width: 600px) {
+  body.portal-match-v3 .shell[data-portal-view] > .topbar:has(.portal-news:not([hidden])) {
+    grid-template-columns: 54px minmax(0,1fr) auto;
+  }
+  .shell[data-portal-view] .topbar:has(.portal-news:not([hidden])) #portalBoardSearchToggle[aria-expanded=true] + .top-search { top: calc(100% + 28px); }
+}

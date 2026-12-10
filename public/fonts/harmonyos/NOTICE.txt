@@ -1,0 +1,8 @@
+本平台在各操作系统上统一使用华为 HarmonyOS Sans SC 界面字体。
+
+Copyright 2021 Huawei Device Co., Ltd.
+HarmonyOS Sans Fonts Software is licensed under HarmonyOS Sans Fonts License Agreement.
+完整协议见同目录 LICENSE_Fonts.txt。
+
+HarmonyOS_Sans_SC.ttf 为 OpenHarmony 官方仓库 global_system_resources/fonts 中的原始文件，未做任何修改
+（SHA-256 8978e05044e7089ad6a9de38c505c8148305607983487435a916d2610700a7ca，20,617,156 字节）。

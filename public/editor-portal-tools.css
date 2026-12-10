@@ -1,0 +1,66 @@
+/* Only screen controls use the platform palette. Page content and print rules
+   belong to the template and the pagination engine. */
+@media screen {
+  body.pagination-v32-ready .office-ribbon {
+    --office-ui-blue: #2f78c4;
+    --office-ui-blue-soft: #e5f1fd;
+    --office-ui-border: #dce5ef;
+    --office-ui-hover: #ecf4fc;
+    --office-ui-text: #22324a;
+    --office-ui-muted: #576a80;
+    background: #eff4f9 !important;
+    border-bottom: 1px solid #dce5ef !important;
+    box-shadow: 0 3px 12px rgb(34 50 74 / 7%) !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-commandbar {
+    background: transparent !important;
+    border: 0 !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-commandbar-tools {
+    align-items: center !important;
+    gap: 6px !important;
+    padding-inline: 5px !important;
+    scrollbar-color: #b0c3d7 transparent;
+  }
+  body.pagination-v32-ready .office-ribbon .office-tool-group {
+    border: 1px solid #e0e8f1 !important;
+    border-radius: 12px;
+    background: white !important;
+    padding-inline: 6px !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-tool-group :is(button,select,label) { border-radius: 7px; }
+  body.pagination-v32-ready .office-ribbon .office-file-group > .office-file-primary {
+    color: #23659e !important;
+    border-color: transparent !important;
+    background: #e5f1fd !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-file-group > #save-server-btn-top {
+    color: white !important;
+    background: #337dbd !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-file-group > .office-file-primary:hover:enabled {
+    color: white !important;
+    background: #266ba6 !important;
+  }
+  body.pagination-v32-ready .office-ribbon :is(button,select,input):focus-visible { outline: 2px solid #337dbd !important; outline-offset: -2px; }
+  body.pagination-v32-ready .office-ribbon .office-review-group { grid-auto-columns: max-content !important; }
+  body.pagination-v32-ready .office-ribbon .office-review-row {
+    width: auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+  body.pagination-v32-ready .office-ribbon .office-review-row > :is(.office-command-labeled,.office-command-toggle) {
+    width: auto !important;
+    min-width: max-content !important;
+    max-width: none !important;
+    padding-inline: 6px !important;
+  }
+  body.pagination-v32-ready .office-ribbon .office-scroll-control {
+    color: #22679f;
+    border-radius: 8px;
+  }
+  body.pagination-v32-ready .office-ribbon .office-scroll-control:hover:enabled { background: #dcebf8; }
+  body.pagination-v32-ready #comment-panel { border-color: #dce5ef; background: #f7f9fc; }
+}

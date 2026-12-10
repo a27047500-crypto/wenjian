@@ -1,0 +1,69 @@
+/* Profile dialog on the document workbench. Keep the native dialog's focus trap. */
+#accountAvatarDialog {
+  --profile-blue: var(--file-header-blue, #559fee);
+  --profile-ink: #22324a;
+  --profile-secondary: #556982;
+  --profile-line: #e2e9f2;
+  box-sizing: border-box;
+  width: min(440px, 94%); max-width: 94%; max-height: 90dvh;
+  margin: auto; padding: 0; overflow-y: auto; overscroll-behavior: contain;
+  border: 1px solid var(--profile-line); border-radius: 18px;
+  color: var(--profile-ink); background: var(--wb-shell-canvas, #f4f7fb);
+  box-shadow: 0 18px 54px rgb(29 57 87 / 19%);
+  font: 14px/1.45 var(--font-ui, sans-serif);
+}
+#accountAvatarDialog:not([open]), #accountAvatarDialog [hidden] { display: none !important; }
+#accountAvatarDialog::backdrop { background: rgb(30 51 75 / 30%); }
+#accountAvatarDialog :is(button, summary, a) { font: inherit; cursor: pointer; }
+#accountAvatarDialog button { border: 0; border-radius: 9px; color: inherit; }
+#accountAvatarDialog :is(button, summary, a):focus-visible { outline: 2px solid #246eac; outline-offset: 2px; }
+#accountAvatarDialog button:disabled { opacity: .52; cursor: default; }
+#accountAvatarDialog .portal-icon { width: 16px; height: 16px; flex: none; }
+#accountAvatarDialog .avatar-dialog-head, #accountAvatarDialog .avatar-dialog-actions {
+  display: flex; align-items: center; gap: 8px; padding: 12px 18px; background: #fff;
+}
+#accountAvatarDialog .avatar-dialog-head { justify-content: space-between; border-bottom: 1px solid var(--profile-line); }
+#accountAvatarDialog h2 { margin: 0; font: 600 18px/1.4 var(--font-ui); }
+#accountAvatarDialog h3 { margin: 0 0 12px; font: 600 14px/1.45 var(--font-ui); }
+#accountAvatarClose, #renameOwnAccount { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; }
+#accountAvatarDialog #accountAvatarClose { background: var(--wb-shell-canvas, #f4f7fb); color: var(--profile-secondary); border-radius: 50%; }
+#accountAvatarDialog .avatar-dialog-body { display: grid; gap: 10px; padding: 14px; }
+#accountAvatarDialog :is(.profile-identity, .profile-presets, #portalAccountMenu) {
+  padding: 14px 16px; background-color: white; border: 1px solid var(--profile-line); border-radius: 13px;
+}
+#accountAvatarDialog .profile-identity { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 12px 14px; }
+#accountAvatarPreview, #accountAvatarChoices button {
+  display: grid; place-items: center; overflow: hidden; border-radius: 50%; color: #235e95; background: #e4f1fc; font-weight: 600;
+}
+#accountAvatarPreview { width: 62px; height: 62px; font-size: 24px; box-shadow: 0 0 0 3px #ecf4fd; }
+#accountAvatarPreview :is(img,picture), #accountAvatarChoices :is(img,picture), #portalAccountAvatar :is(img,picture) {
+  display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover;
+}
+#accountAvatarDialog .profile-name-row { display: flex; align-items: center; gap: 8px; }
+#portalAccountMenuName { min-width: 0; overflow-wrap: anywhere; font-size: 17px; }
+#accountAvatarDialog #renameOwnAccount { flex: none; color: #23669e; background: #e8f2fc; }
+#accountAvatarDialog small { color: var(--profile-secondary); font-size: 12px; overflow-wrap: anywhere; }
+#accountAvatarDialog .profile-upload-row {
+  grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px;
+  padding-top: 11px; border-top: 1px solid var(--profile-line);
+}
+#accountAvatarDialog #accountAvatarUpload { background: #e7f2ff; color: #26669e; padding: 6px 12px; }
+#accountAvatarChoices { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 7px; }
+#accountAvatarDialog #accountAvatarChoices button { width: 100%; min-width: 0; aspect-ratio: 1; padding: 1px; border-radius: 50%; }
+#accountAvatarChoices button[aria-pressed="true"] { outline: 2px solid var(--profile-blue); outline-offset: 1px; box-shadow: inset 0 0 0 2px #fff; }
+#accountAvatarDialog #accountAvatarError { margin: 0; padding: 0 4px; color: #a02b44; }
+#accountAvatarDialog #portalAccountMenu { padding: 0; }
+#portalAccountMenu summary, #portalAccountMenu .avatar-account-details { padding: 10px 16px; }
+#portalAccountMenu summary { display: flex; align-items: center; justify-content: space-between; list-style: none; color: var(--profile-ink); }
+#portalAccountMenu summary::-webkit-details-marker { display: none; }
+#portalAccountMenu[open] summary .portal-icon { transform: rotate(180deg); }
+#portalAccountMenu .avatar-account-details { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--profile-line); }
+#portalAccountMenu .avatar-account-details :is(a,button) { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; background: none; color: var(--profile-secondary); font-size: 13px; padding: 5px 3px; }
+#accountAvatarDialog .avatar-dialog-actions { justify-content: flex-end; border-top: 1px solid var(--profile-line); }
+#accountAvatarDialog .avatar-dialog-actions button { padding: 7px 16px; background: #f0f4f9; }
+#accountAvatarDialog #accountAvatarSave { background: var(--profile-blue); color: #102f50; font-weight: 600; }
+#accountAvatarDialog :is(a,button,summary):not(:disabled):hover { filter: brightness(.96); }
+@media (max-width: 420px) {
+  #accountAvatarChoices { grid-template-columns: repeat(4,minmax(0,1fr)); justify-items: start; }
+  #accountAvatarDialog #accountAvatarChoices button { max-width: 38px; }
+}

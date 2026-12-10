@@ -1,8 +1,11 @@
 ﻿<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-font-surface="platform">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="./fonts/harmonyos/ui.css?v=9be8a52fe96883fc709b">
+  <link rel="stylesheet" href="./platform-display.css?v=a11810d2b595ca3f0849">
+  <script src="./platform-display.js?v=7718fe04325d616476fd"></script>
   <title>流程文件管理平台</title>
   <meta name="theme-color" content="#f5f5f7">
   <style>
@@ -19,7 +22,7 @@
       --shadow-md: 0 14px 32px rgba(15, 23, 42, 0.06);
       --radius-xl: 28px;
       --radius-lg: 22px;
-      --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif;
+      --font-ui: var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif;
     }
 
     * { box-sizing: border-box; }
@@ -30,7 +33,7 @@
 
     body {
       margin: 0;
-      min-height: 100vh;
+      min-height: var(--platform-full-height, 100vh);
       font-family: var(--font-ui);
       color: var(--text);
       background:
@@ -40,7 +43,7 @@
     }
 
     .shell {
-      min-height: 100vh;
+      min-height: var(--platform-full-height, 100vh);
       padding: 22px;
     }
 
@@ -898,8 +901,8 @@
     .review-overlay.open { display: flex; }
 
     .review-modal {
-      width: min(980px, calc(100vw - 40px));
-      max-height: min(780px, calc(100vh - 48px));
+      width: min(980px, calc(var(--platform-full-width, 100vw) - 40px));
+      max-height: min(780px, calc(var(--platform-full-height, 100vh) - 48px));
       overflow: hidden;
       display: flex;
       flex-direction: column;
@@ -1010,8 +1013,8 @@
     .settings-overlay.open { display: flex; }
 
     .settings-card {
-      width: min(1120px, calc(100vw - 40px));
-      height: min(760px, calc(100vh - 48px));
+      width: min(1120px, calc(var(--platform-full-width, 100vw) - 40px));
+      height: min(760px, calc(var(--platform-full-height, 100vh) - 48px));
       overflow: hidden;
       border-radius: 28px;
       border: 1px solid var(--line);
@@ -1265,7 +1268,7 @@
 
     .template-card {
       width: min(860px, 100%);
-      max-height: 82vh;
+      max-height: calc(var(--platform-full-height, 100vh) * 0.82);
       overflow: hidden;
       border-radius: 28px;
       border: 1px solid var(--line);
@@ -1335,7 +1338,7 @@
 
     .history-card {
       width: min(780px, 100%);
-      max-height: 82vh;
+      max-height: calc(var(--platform-full-height, 100vh) * 0.82);
       overflow: hidden;
       border-radius: 28px;
       border: 1px solid var(--line);
@@ -1441,7 +1444,7 @@
       bottom: 20px;
       transform: translateX(-50%) translateY(16px);
       min-width: 220px;
-      max-width: 90vw;
+      max-width: calc(var(--platform-full-width, 100vw) * 0.9);
       padding: 14px 18px;
       border-radius: 16px;
       color: #fff;
@@ -1483,7 +1486,7 @@
       .template-body { grid-template-columns: 1fr; }
       .settings-card {
         grid-template-columns: 1fr;
-        height: min(86vh, 760px);
+        height: min(calc(var(--platform-full-height, 100vh) * 0.86), 760px);
       }
       .settings-sidebar {
         border-right: 0;
@@ -1541,6 +1544,7 @@
     }
   </style>
   <link rel="stylesheet" href="/theme-ysp.css?v=ysp1">
+  <link rel="stylesheet" href="/special-file-views.css?v=946e3841f3edab432f9e">
 </head>
 <body class="logged-out">
   <div class="shell">
@@ -1616,6 +1620,7 @@
         <div class="doc-list" id="docList">
           <div class="empty">请先登录后查看文档列表。</div>
         </div>
+        <footer class="documents-pager" id="documentCollectionPager" hidden></footer>
       </section>
 
       <aside class="side-stack utility-mounts" aria-hidden="true">
@@ -1821,6 +1826,7 @@
 
   <div class="toast" id="toast"></div>
   <script src="/version.js?v=20260508-org-tree-consistent"></script>
-  <script src="/app.js?v=20260509-office-docx-live-meta"></script>
+  <script src="/special-file-views.js?v=346a527c9f039fa367fb"></script>
+  <script src="/app.js?v=0b51b67faabf0f5f067f"></script>
 </body>
 </html>

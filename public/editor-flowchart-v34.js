@@ -6,6 +6,9 @@
     const CONTROL_ATTRIBUTE = "data-flowchart-runtime-control";
     const SLOT_ATTRIBUTE = "data-flowchart-slot-id";
     const SLOT_SELECTOR = `#document-wrapper [${SLOT_ATTRIBUTE}]`;
+    // 20261130: a chapter whose empty chart box was removed on purpose keeps
+    // this mark on its title, so hydrateSlots() does not recreate the box.
+    const SLOT_REMOVED_ATTRIBUTE = "data-flowchart-slot-removed";
     let hydrating = false;
     let hydratePending = false;
     let activeSlotId = "";
@@ -46,7 +49,7 @@
                 position: absolute; z-index: 75; display: flex; align-items: center; justify-content: center;
                 width: 26px; height: 26px; box-sizing: border-box; padding: 0;
                 border: 1px solid #aeb9c8; border-radius: 3px; background: #fff; color: #46566d;
-                font: 600 15px/1 Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+                font: 600 15px/1 var(--file-platform-font-prefix,) Arial,"PingFang SC","Microsoft YaHei",sans-serif;
                 box-shadow: 0 2px 7px rgba(15,23,42,.16); opacity: 0; pointer-events: none;
                 transition: opacity .12s ease, color .12s ease, border-color .12s ease, background .12s ease;
             }
@@ -76,7 +79,7 @@
                 display: flex; min-height: 150px; flex-direction: column; align-items: center;
                 justify-content: center; gap: 10px; margin: 12px 0; padding: 20px;
                 border: 1px dashed #b8c8dc; border-radius: 5px; background: #f8fafc;
-                color: #64748b; font: 13px/1.5 "PingFang SC","Microsoft YaHei",sans-serif;
+                color: #64748b; font: 13px/1.5 var(--file-platform-font-prefix,) "PingFang SC","Microsoft YaHei",sans-serif;
             }
             [data-flowchart-upload] { padding: 7px 17px; border: 1px solid #93b4df; border-radius: 4px; background: #fff; color: #1d4f91; cursor: pointer; }
             [data-flowchart-empty] small { font: inherit; font-size: 12px; }
@@ -204,8 +207,23 @@
         const right = Math.min(s.right, p.right - (parseFloat(css.paddingRight) || 0) * scale);
         const top = Math.max(s.top, cell?.getBoundingClientRect().top || p.top);
         const paperBottom = p.bottom - (parseFloat(css.paddingBottom) || 0) * scale - 4 * scale;
-        return { left, right, top, bottom: expand ? paperBottom : Math.min(s.bottom, paperBottom), scale,
-            width: Math.max(1, (right - left) / scale), height: Math.max(1, ((expand ? paperBottom : Math.min(s.bottom, paperBottom)) - top) / scale) };
+        let bottom = expand ? paperBottom : Math.min(s.bottom, paperBottom);
+        let boxTop = top;
+        if (!expand) {
+            // On a flowchart page the image must also fit below its title (see
+            // keepWithTitleHeight). The slot's own vertical padding (template
+            // upload zone: 40px each side) is part of that room, so the image
+            // gets only the content box.
+            const room = keepWithTitleHeight(slot);
+            if (room) {
+                const slotCss = getComputedStyle(slot);
+                const padTop = parseFloat(slotCss.paddingTop) || 0, padBottom = parseFloat(slotCss.paddingBottom) || 0;
+                boxTop = Math.max(top, s.top + padTop * scale);
+                bottom = Math.min(bottom, s.top + (room - padBottom) * scale);
+            }
+        }
+        return { left, right, top: boxTop, bottom, scale,
+            width: Math.max(1, (right - left) / scale), height: Math.max(1, (bottom - boxTop) / scale) };
     }
 
     function readLayout(image) {
@@ -240,14 +258,71 @@
         return true;
     }
 
+    // A flowchart page holds its title, caption and image together. The image
+    // canvas must fit in the space left below them on one page; a canvas as
+    // tall as a whole page (e.g. "fit" pressed while the image sat alone on a
+    // continuation page) can never return below its title, leaving the title
+    // page blank. Returns null when the slot is not on a flowchart page.
+    function keepWithTitleHeight(slot) {
+        const page = slot.closest(".a4-page,.a4-page-landscape");
+        const orientationId = page?.dataset.flowchartOrientationId;
+        if (!orientationId) return null;
+        const title = document.querySelector(`#document-wrapper h2.section-title[data-flowchart-orientation-id="${CSS.escape(orientationId)}"]`);
+        const cell = page.querySelector(":scope > .print-table > tbody > tr > td");
+        if (!title || !cell || !(title.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+        const scale = pageScale(page), css = getComputedStyle(page), pageRect = page.getBoundingClientRect();
+        const paperBottom = pageRect.bottom - (parseFloat(css.paddingBottom) || 0) * scale;
+        const fullHeight = (paperBottom - cell.getBoundingClientRect().top) / scale;
+        // Height of everything from the title up to the image. The title,
+        // caption and image may be direct children of the page cell or sit
+        // inside a module wrapper (template flowchart shell); walk the
+        // containers on the path to the slot (and to the title when pagination
+        // left the title on an earlier page).
+        const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
+        const inRange = (element) => !element.contains(slot) &&
+            (element === title || element.contains(title) || (title.compareDocumentPosition(element) & FOLLOWING)) &&
+            (element.compareDocumentPosition(slot) & FOLLOWING);
+        const counted = new Set();
+        const blockHeight = (element) => {
+            if (counted.has(element) || element.matches(".pagination-continuation-label, [hidden]")) return 0;
+            const style = getComputedStyle(element);
+            if (style.display === "none" || style.position === "absolute" || style.position === "fixed") return 0;
+            counted.add(element);
+            return element.getBoundingClientRect().height / scale + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+        };
+        const pathSum = (target, stopCell) => {
+            let sum = 0;
+            for (let container = target.parentElement; container; container = container.parentElement) {
+                for (const child of container.children) {
+                    if (child === target || child.contains(target)) continue;
+                    if (inRange(child) && !(child.contains(title) && child.contains(slot))) sum += blockHeight(child);
+                }
+                if (container === stopCell) break;
+            }
+            return sum;
+        };
+        const titleCell = title.closest(".print-table > tbody > tr > td");
+        let before = pathSum(slot, cell);
+        if (titleCell && titleCell !== cell) before += blockHeight(title) + pathSum(title, titleCell);
+        const slotStyle = getComputedStyle(slot);
+        // Pagination keeps a 20px bottom safety band; stay inside it.
+        const room = fullHeight - before - (parseFloat(slotStyle.marginTop) || 0) - (parseFloat(slotStyle.marginBottom) || 0) - 28;
+        return room >= 200 ? room : null;
+    }
+
     function preserveLayoutSpace(image, expand = false) {
         const slot = slotForImage(image), bounds = layoutBounds(image, true);
         if (!slot || !bounds) return;
         const available = Math.max(1, bounds.height - (parseFloat(getComputedStyle(slot).marginBottom) || 0) - 4);
         const current = slot.getBoundingClientRect().height / bounds.scale;
         if (!slot.hasAttribute("data-flowchart-layout-canvas")) slot.dataset.flowchartOriginalMinHeight = slot.style.minHeight || "";
-        const height = `${Math.floor(Math.min(available, expand ? available : current) * 100) / 100}px`;
-        if (slot.style.minHeight !== height) slot.style.minHeight = height;
+        const room = keepWithTitleHeight(slot);
+        const wanted = Math.min(available, expand ? available : current);
+        const value = Math.floor((room ? Math.min(wanted, room) : wanted) * 100) / 100;
+        // Sub-pixel re-measurement under zoom drifts by ~0.01px each pass;
+        // rewriting it would restart pagination forever (flowchart-page-fit loop).
+        const previous = parseFloat(slot.style.minHeight);
+        if (!Number.isFinite(previous) || Math.abs(previous - value) > 0.5) slot.style.minHeight = `${value}px`;
         slot.dataset.flowchartLayoutCanvas = "true";
     }
 
@@ -480,6 +555,41 @@
         return slot;
     }
 
+    function owningFlowchartTitle(slot) {
+        const root = document.getElementById("document-wrapper");
+        if (!root || !slot) return null;
+        let owner = null;
+        for (const title of sectionTitles(root)) {
+            if (title.compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING) owner = title;
+            else break;
+        }
+        return isFlowchartTitle(owner) ? owner : null;
+    }
+
+    // Only an empty chapter-level box can be removed. Inline flowchart blocks
+    // and galleries keep their own placeholders.
+    function canRemoveEmptySlot(slot) {
+        if (!slot || !canModifyDocument()) return false;
+        if (slot.closest("[data-inline-flowchart], .image-gallery") || slot.classList.contains("gallery-slot")) return false;
+        if (imageSource(slotImage(slot))) return false;
+        if (slot.matches("[data-comment-source]") || slot.querySelector(".comment-anchor, [data-comment-source]")) return false;
+        return Boolean(owningFlowchartTitle(slot));
+    }
+
+    function removeEmptySlot(slot) {
+        if (!canRemoveEmptySlot(slot)) return false;
+        const title = owningFlowchartTitle(slot);
+        window.pushUndo?.();
+        const parent = slot.parentElement;
+        pendingWrites.delete(slot.getAttribute(SLOT_ATTRIBUTE));
+        slot.remove();
+        title.setAttribute(SLOT_REMOVED_ATTRIBUTE, "true");
+        (parent || title).dispatchEvent(new Event("input", { bubbles: true }));
+        window.paginationV32?.schedule?.("flowchart-slot-removed", 80);
+        window.showToast?.("已移除空白流程图框，可按撤销恢复");
+        return true;
+    }
+
     function updateEmptyState(slot) {
         const empty = !imageSource(slotImage(slot));
         if (slot.classList.contains("gallery-slot")) {
@@ -501,7 +611,10 @@
         placeholder.setAttribute(CONTROL_ATTRIBUTE, "true");
         placeholder.className = "no-print";
         placeholder.setAttribute("contenteditable", "false");
-        placeholder.innerHTML = '<button type="button" data-flowchart-upload="true">上传流程图图片</button><small>点击此区域后，可按 Ctrl+V / ⌘V 粘贴图片</small>';
+        placeholder.innerHTML = '<button type="button" data-flowchart-upload="true">上传流程图图片</button><small>点击此区域后，可按 Ctrl+V / ⌘V 粘贴图片</small>' +
+            (canRemoveEmptySlot(slot)
+                ? '<button type="button" data-flowchart-remove-empty="true" title="不需要这个流程图框时，可以移除（可撤销）" style="margin-left:8px;font-size:12px;color:#64748b;background:transparent;border:1px solid #cbd5e1;border-radius:4px;padding:2px 8px;cursor:pointer;">移除空白框</button>'
+                : "");
         slot.appendChild(placeholder);
     }
 
@@ -720,7 +833,7 @@
                 });
                 const hasSlot = sectionMatches(title, `[${SLOT_ATTRIBUTE}]`).length > 0;
                 const hasGallery = sectionMatches(title, ".image-gallery").length > 0;
-                if (!hasSlot && !hasGallery) {
+                if (!hasSlot && !hasGallery && title.getAttribute(SLOT_REMOVED_ATTRIBUTE) !== "true") {
                     const slot = markSlot(document.createElement("div"));
                     (nodes[nodes.length - 1] || title).after(slot);
                 }
@@ -931,6 +1044,13 @@
     }
 
     function handleControlClick(event) {
+        const removeEmpty = event.target.closest?.("[data-flowchart-remove-empty]");
+        if (removeEmpty) {
+            event.preventDefault();
+            event.stopPropagation();
+            removeEmptySlot(removeEmpty.closest(`[${SLOT_ATTRIBUTE}]`));
+            return;
+        }
         const uploadTrigger = event.target.closest?.("[data-flowchart-upload], .upload-click-overlay, .flowchart-upload-btn");
         if (uploadTrigger) {
             event.preventDefault();
@@ -1032,6 +1152,12 @@
         if (event.key === "Enter" && slot.dataset.flowchartEmptyState === "true") {
             event.preventDefault();
             openFlowchartPicker(slot);
+        }
+        if ((event.key === "Delete" || event.key === "Backspace") && slot.dataset.flowchartEmptyState === "true" && canRemoveEmptySlot(slot)) {
+            event.preventDefault();
+            event.stopPropagation();
+            removeEmptySlot(slot);
+            return;
         }
         if ((event.key === "Delete" || event.key === "Backspace") && slot.querySelector("#transform-wrapper")) {
             event.preventDefault();

@@ -1,0 +1,175 @@
+/* Reserve the trailing end of the toolbar for the scrolling contact notice. */
+body.portal-match-v3:not(.portal-embedded) .shell[data-portal-view] > .topbar:has(> #portalNews:not([hidden])) {
+  grid-template-columns: auto auto minmax(0, 1fr) minmax(0, max-content);
+}
+body.portal-match-v3:not(.portal-embedded) .shell[data-portal-view] > .topbar > #portalNews {
+  grid-area: 1 / 4;
+  justify-self: end;
+  width: min(25rem, 100%);
+}
+#portalNews:not([hidden]) {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: min(100%, 25rem);
+  max-width: 100%;
+  min-width: 0;
+  padding: 0 4px;
+  gap: 2px;
+  border: 0;
+}
+#portalNews #portalNewsOpen {
+  flex: 1 1 0;
+  justify-content: flex-start;
+  min-width: 0;
+  max-width: none;
+  width: auto;
+}
+#portalNews #portalNewsTitle {
+  flex: 1;
+  max-width: 100%;
+  text-align: start;
+}
+#portalNews #portalNewsPause {
+  flex: none;
+}
+#portalNews #portalNewsPause[hidden] { display: none; }
+#portalNews #portalNewsTitle > .notice-track {
+  display: inline-flex;
+  width: max-content;
+  white-space: nowrap;
+  animation: file-contact-loop 15s linear infinite;
+  animation-play-state: var(--notice-play-state, running);
+}
+#portalNews .notice-track > span {
+  flex: none;
+  padding-inline-end: 2.5em;
+}
+#portalNews[data-notice-paused] { --notice-play-state: paused; }
+@keyframes file-contact-loop {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+body.portal-match-v3.file-native-header .shell[data-portal-view] > .topbar {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view] > .topbar > .topbar-right {
+  grid-area: 1 / 3;
+  justify-self: end;
+}
+body.file-native-header #filePortalControls {
+  min-width: 0;
+}
+#filePortalControls > #portalNews {
+  flex: 0 1 25rem;
+  margin-inline: 0;
+}
+#filePortalControls > .file-portal-utilities {
+  flex: none;
+  margin-inline-start: auto;
+}
+#filePortalControls #filePortalCloseTab {
+  flex: none;
+  width: 24px;
+  min-width: 24px;
+  padding-inline: 0;
+}
+#filePortalCloseTab .portal-icon {
+  width: 13px;
+  height: 13px;
+}
+.file-portal-tab, .file-portal-tab-name {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.file-portal-tab-name {
+  position: relative;
+  height: 34px;
+  gap: 5px;
+  padding-inline: 7px;
+  color: inherit;
+  font: 500 14px/1.3 var(--font-ui);
+  white-space: nowrap;
+}
+.file-portal-tab-name::after {
+  content: "";
+  position: absolute;
+  inset-inline: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 85%);
+}
+@media (max-width: 899px) {
+  .file-portal-tab-name { height: 42px; }
+  body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view]:not([data-portal-view="special"]) > .topbar:has(> #portalNews:not([hidden])) {
+    grid-template-columns: var(--rail-brand-width) minmax(0, 1fr) minmax(0, max-content);
+  }
+  body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view]:not([data-portal-view="special"]) > .topbar > #portalNews {
+    grid-area: 1 / 3;
+  }
+  body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view]:not([data-portal-view="special"]) > .topbar > .topbar-right { grid-area: 1 / 2; }
+  body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view="special"] > .topbar:has(> #portalNews:not([hidden])) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  body.portal-match-v3:not(.portal-embedded):not(.file-native-header) .shell[data-portal-view="special"] > .topbar > #portalNews {
+    grid-area: 2 / 2 / auto / -1;
+    justify-self: end;
+  }
+  body.portal-match-v3.file-native-header .shell[data-portal-view] > .topbar nav.workspace-tabs {
+    grid-area: 1 / 2 / auto / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #portalNews #portalNewsTitle > .notice-track {
+    display: block;
+    width: auto;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: none;
+  }
+  #portalNews .notice-track > span { padding: 0; }
+  #portalNews .notice-track > span + span { display: none; }
+}
+@media (max-width: 480px) {
+  body.file-native-header .shell:not(.sidebar-collapsed) #filePortalControls > #portalNews {
+    padding: 0;
+    gap: 0;
+  }
+  body.file-native-header .shell:not(.sidebar-collapsed) #portalNewsOpen {
+    min-width: 0;
+    gap: 0;
+    padding-inline: 1px;
+  }
+  body.file-native-header .shell:not(.sidebar-collapsed) #portalNewsOpen > svg { display: none; }
+  body.file-native-header .shell:not(.sidebar-collapsed) #portalNewsPause {
+    min-width: 24px;
+    padding-inline: 2px;
+  }
+}
+
+/* The opened rail leaves too little room for a ticker beside the account tools. */
+@media (max-width: 374px) {
+  body.portal-match-v3.file-native-header .shell[data-portal-view]:not(.sidebar-collapsed) > .topbar:has(#filePortalControls > #portalNews:not([hidden])) {
+    grid-template-rows: 48px 42px;
+    min-height: 90px;
+    height: 90px;
+  }
+  body.portal-match-v3.file-native-header .shell[data-portal-view]:not(.sidebar-collapsed) > .topbar > .workspace-tabs {
+    grid-row: 1 / 3;
+    height: 100%;
+  }
+  body.file-native-header .shell:not(.sidebar-collapsed) #filePortalControls:not([hidden]) {
+    display: grid;
+    grid-template: 48px 42px / auto auto auto minmax(0, 1fr);
+    column-gap: 2px;
+    row-gap: 0;
+    align-self: stretch;
+  }
+  body.file-native-header .shell:not(.sidebar-collapsed) #filePortalControls > #portalNews {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: end;
+  }
+}

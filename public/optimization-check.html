@@ -1,8 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-font-surface="platform">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="./fonts/harmonyos/ui.css?v=9be8a52fe96883fc709b">
+  <link rel="stylesheet" href="./platform-display.css?v=a11810d2b595ca3f0849">
+  <script src="./platform-display.js?v=7718fe04325d616476fd"></script>
   <title>本地优化验证</title>
   <style>
     :root {
@@ -19,8 +22,8 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      min-height: 100vh;
-      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+      min-height: var(--platform-full-height, 100vh);
+      font-family: var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
       color: var(--text);
       background: var(--bg);
     }
@@ -88,7 +91,7 @@
       border-radius: 8px;
       padding: 10px 14px;
     }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    code { font-family: var(--file-platform-preferred-font), monospace; }
   </style>
 </head>
 <body>

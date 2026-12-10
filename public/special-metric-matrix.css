@@ -1,0 +1,14 @@
+/* Both dashboards share the number of cells, fill palette and partial cell key. */
+.overview-matrix-line {grid-area:matrix;min-width:0;display:grid;gap:4px;}
+.overview-square-plot {display:grid;width:100%;grid-template-columns:repeat(25,minmax(0,1fr));gap:var(--matrix-gap);}
+.overview-square-plot i {display:block;aspect-ratio:1;background:#e4eaf1;border-radius:23%;}
+.overview-square-remainder {position:relative;overflow:hidden;box-shadow:inset 0 0 0 1px #88afe0;}
+.overview-square-remainder::before {content:"";display:block;width:var(--square-fill);height:100%;background:var(--wb-accent);}
+.overview-matrix-key {display:flex;flex-wrap:wrap;gap:1px 8px;min-width:0;color:var(--wb-muted);font:var(--wb-weight-regular) var(--wb-control)/1.3 var(--wb-font);}
+.overview-matrix-key span {overflow-wrap:anywhere;}
+.overview-square-plot [data-shade="1"] {background:#64a9e9;}
+.overview-square-plot [data-shade="2"] {background:#358cdd;}
+.overview-square-plot [data-shade="3"] {background:var(--wb-accent);}
+@container (max-width:900px) {
+    .overview-square-plot {grid-template-columns:repeat(20,minmax(0,1fr));}
+}

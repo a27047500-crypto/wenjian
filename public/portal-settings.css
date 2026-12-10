@@ -1,0 +1,105 @@
+/* 20261201 System settings: one visual language for all four tabs
+   (部门账号 / 文件分配 / 在线账号 / AI 管理), following the workbench style.
+   Everything is scoped to #settingsOverlay and loaded last. */
+#settingsOverlay {
+  --st-ink: #1d1d1f;
+  --st-muted: #6e6e73;
+  --st-line: #e5e7eb;
+  --st-fill: #f2f2f7;
+  --st-blue: #007aff;
+  --st-blue-hover: #0071eb;
+  --st-blue-tint: #eaf4ff;
+  --st-radius: 12px;
+  font-family: var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* Sidebar tabs: iOS-like list with a blue selected state. */
+#settingsOverlay .settings-tab {
+  border: 0 !important; border-radius: 8px !important; background: transparent !important;
+  color: var(--st-ink) !important; font-size: 13px !important; font-weight: 500 !important; box-shadow: none !important;
+}
+#settingsOverlay .settings-tab:hover { background: var(--st-fill) !important; }
+#settingsOverlay .settings-tab.active { background: var(--st-blue-tint) !important; color: var(--st-blue) !important; font-weight: 600 !important; }
+
+/* Pane header: same title size and a muted one-line description on every tab. */
+#settingsOverlay .settings-pane .panel {
+  border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important;
+}
+#settingsOverlay .settings-pane .panel-title { margin: 0 0 14px !important; }
+#settingsOverlay .settings-pane .panel-title h3 {
+  margin: 0 !important; color: var(--st-ink) !important; font-size: 20px !important; font-weight: 600 !important; line-height: 1.3 !important;
+}
+#settingsOverlay .settings-pane .panel-title p {
+  display: block !important; margin: 4px 0 0 !important; color: var(--st-muted) !important; font-size: 12px !important; line-height: 1.5 !important;
+}
+
+/* Cards and rows. */
+#settingsOverlay .settings-pane :is(.list-card, .document-assignment-row) {
+  border: 1px solid var(--st-line) !important; border-radius: var(--st-radius) !important; background: #fff !important;
+  box-shadow: none !important; padding: 12px 14px !important;
+}
+#settingsOverlay .settings-pane :is(.list-card, .document-assignment-row):hover { border-color: #d1d5db !important; }
+#settingsOverlay .settings-pane :is(.list-card strong, .document-assignment-main strong) {
+  color: var(--st-ink) !important; font-size: 14px !important; font-weight: 600 !important;
+}
+#settingsOverlay .settings-pane :is(.list-card p, .document-assignment-main p) {
+  color: var(--st-muted) !important; font-size: 12px !important; margin: 3px 0 0 !important;
+}
+#settingsOverlay .settings-pane #documentAssignmentList { display: flex !important; flex-direction: column !important; gap: 8px !important; }
+#settingsOverlay .settings-pane #onlineSessionsList,
+#settingsOverlay .settings-pane #aiAdminPanel {
+  border: 1px solid var(--st-line) !important; border-radius: var(--st-radius) !important; background: #fff !important; padding: 14px 16px !important;
+}
+
+/* Form controls: one height, radius and focus ring. */
+#settingsOverlay .settings-pane :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, .input) {
+  box-sizing: border-box !important; min-height: 32px !important; padding: 5px 10px !important;
+  border: 1px solid #d1d5db !important; border-radius: 8px !important; background: #fff !important;
+  color: var(--st-ink) !important; font-family: inherit !important; font-size: 13px !important; font-weight: 400 !important; line-height: 1.4 !important; box-shadow: none !important;
+}
+#settingsOverlay .settings-pane :is(input, select, textarea, .input):focus {
+  outline: none !important; border-color: var(--st-blue) !important; box-shadow: 0 0 0 3px rgba(0, 122, 255, .15) !important;
+}
+#settingsOverlay .settings-pane .field label,
+#settingsOverlay .settings-pane label:not(:has(input[type="checkbox"])) { color: var(--st-muted) !important; font-size: 12px !important; font-weight: 500 !important; }
+
+/* Buttons: secondary = light fill, primary actions = Apple blue (no more red). */
+#settingsOverlay .settings-pane button:not(.settings-tab) {
+  min-height: 30px !important; padding: 4px 12px !important; border: 0 !important; border-radius: 8px !important;
+  background: var(--st-fill) !important; color: var(--st-ink) !important; box-shadow: none !important;
+  font-family: inherit !important; font-size: 12px !important; font-weight: 500 !important; line-height: 1.4 !important; cursor: pointer;
+}
+#settingsOverlay .settings-pane button:not(.settings-tab):hover { background: #e5e5ea !important; }
+#settingsOverlay .settings-pane :is(button.primary, button.danger, button[type="submit"], .account-create-card button:last-child, #aiAdminPanel button:first-of-type, .document-assignment-row button) {
+  background: var(--st-blue) !important; color: #fff !important;
+}
+#settingsOverlay .settings-pane :is(button.primary, button.danger, button[type="submit"], .account-create-card button:last-child, #aiAdminPanel button:first-of-type, .document-assignment-row button):hover {
+  background: var(--st-blue-hover) !important;
+}
+
+/* 文件分配 search. */
+#settingsOverlay .document-assignment-search {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  margin: 0 0 10px; padding: 8px 0; background: #fff;
+}
+#settingsOverlay .document-assignment-search input {
+  flex: 1 1 auto; padding-left: 32px !important;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 10px center !important;
+}
+#settingsOverlay .document-assignment-search output { flex: none; color: var(--st-muted); font-size: 12px; white-space: nowrap; }
+#settingsOverlay .document-assignment-row[hidden] { display: none !important; }
+#settingsOverlay .document-assignment-empty { padding: 24px; color: var(--st-muted); text-align: center; font-size: 13px; }
+
+/* Compact 文件分配 rows: title | department select | button on one line. */
+#settingsOverlay .settings-pane .document-assignment-row {
+  display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(160px, 220px) auto !important;
+  align-items: center !important; gap: 10px !important; flex: 0 0 auto !important; height: auto !important; margin: 0 !important;
+}
+#settingsOverlay .settings-pane .document-assignment-row .document-assignment-select { width: 100% !important; margin: 0 !important; }
+#settingsOverlay .settings-pane .document-assignment-row .assignment-warning { display: inline-block; margin-top: 4px; color: #b45309; font-size: 11px; }
+
+/* Must come last and match the row rule's specificity: filtered-out rows stay hidden. */
+#settingsOverlay .settings-pane #documentAssignmentList > .document-assignment-row[hidden] { display: none !important; }
+
+/* 20261202 Portal dialogs: keep the line breaks of multi-line messages (font size check list). */
+#portalCommandMessage { white-space: pre-line; }

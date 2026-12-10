@@ -73,6 +73,7 @@
     analyticsExpanded: false,
     page: 1,
     activeId: "",
+    selectedId: "",
     creating: false,
     createDraft: null,
     returnFocus: null,
@@ -172,6 +173,11 @@
     };
   }
 
+  // Retain the imported status for calculations and saving historical records.
+  function ledgerStatusLabel(status) {
+    return String(status || "");
+  }
+
   function normalizeItem(item, index) {
     const value = item && typeof item === "object" ? item : {};
     return {
@@ -228,9 +234,9 @@
 
   function isControlled(item) {
     if (!FILE_TYPES.has(item.ledgerType)) return false;
-    const status = String(item.status || "");
+    const status = String(item.status || "").trim();
     if (/(待|未|异常|跟踪中|预留|编号待使用|作废|失效|归档)/.test(status)) return false;
-    return /(已发布|已受控|已完成|有效|正常)/.test(status);
+    return /(^受控$|已发布|已发行|已受控|已完成|有效|正常)/.test(status);
   }
 
   function isPendingControlledFile(item) {
@@ -242,7 +248,7 @@
     const text = String(value || "");
     if (risk && /(高|逾期|异常|风险|未达成|超期)/.test(text)) return "risk";
     if (/(作废|失效|归档)/.test(text)) return "muted";
-    if (/(待|计划|进行|中|未完成|未上传|跟踪)/.test(text)) return "warn";
+    if (/(待|计划|进行|中|未完成|未上传|未受控|未发布|跟踪)/.test(text)) return "warn";
     if (/(发布|批准|完成|有效|受控|登记|正常|低)/.test(text)) return "ok";
     return "";
   }
@@ -292,7 +298,7 @@
   function syncFilters() {
     const base = sectionItems();
     const status = byId("adminLedgerStatusFilter");
-    setOptions(status, base.map((item) => item.status), "全部状态", status?.value || "all");
+    setOptions(status, base.map((item) => ledgerStatusLabel(item.status)), "全部状态", status?.value || "all");
     renderAdvancedFilterPanel();
   }
 
@@ -352,7 +358,8 @@
     panel.style.removeProperty("left");
     panel.style.removeProperty("top");
     panel.style.removeProperty("transform");
-    const viewportGutter = 12;
+    const scale = window.PlatformDisplay?.layoutScale() || 1;
+    const viewportGutter = 12 * scale;
     const cardRect = panel.closest(".ledger-chart-panel")?.getBoundingClientRect();
     const rect = panel.getBoundingClientRect();
     const minimumLeft = Math.max(viewportGutter, cardRect?.left ?? viewportGutter);
@@ -360,7 +367,7 @@
     let shiftX = 0;
     if (rect.left < minimumLeft) shiftX = minimumLeft - rect.left;
     else if (rect.right > maximumRight) shiftX = maximumRight - rect.right;
-    if (shiftX) panel.style.transform = `translateX(${shiftX}px)`;
+    if (shiftX) panel.style.transform = `translateX(${shiftX / scale}px)`;
   }
 
   function parseLedgerDate(value) {
@@ -968,18 +975,18 @@
     });
     const columns = rows.map((row, index) => {
       const totalDrill = registerDrilldown("department-total", `${row.label} · 文件总数`, row.predicate);
-      const pendingDrill = registerDrilldown("department-pending", `${row.label} · 非已发布/受控状态`, row.pendingPredicate);
+      const pendingDrill = registerDrilldown("department-pending", `${row.label} · 待处理文件`, row.pendingPredicate);
       const rateDrill = registerDrilldown("pending-rate", `${row.label} · 待处理率 ${row.pendingRate.toFixed(1)}%`, row.pendingPredicate);
       return `<div class="ledger-combo-bucket" style="--ledger-bar-ratio:${(row.value / maxTotal) * COMBO_PLOT_SCALE}%;--ledger-child-ratio:${(row.pendingCount / maxTotal) * COMBO_PLOT_SCALE}%;--ledger-point-ratio:${comboPointRatio(row.pendingRate / 100)}%">
         <button type="button" class="ledger-combo-bar ledger-combo-bar-total" data-ledger-series="department-total" data-ledger-count="${row.value}" data-ledger-rate="100" data-ledger-bucket-key="${escapeHtml(row.label)}" data-ledger-drill="${totalDrill}" aria-label="${escapeHtml(row.label)}文件总数 ${row.value} 条"><span class="ledger-combo-bar-total-fill"></span><strong>${row.value}</strong></button>
-        <button type="button" class="ledger-combo-bar ledger-combo-bar-child" data-ledger-series="department-pending" data-ledger-count="${row.pendingCount}" data-ledger-rate="${row.pendingRate.toFixed(1)}" data-ledger-bucket-key="${escapeHtml(row.label)}" data-ledger-drill="${pendingDrill}" aria-label="${escapeHtml(row.label)}非已发布或受控状态 ${row.pendingCount} 条"><span class="ledger-combo-bar-child-fill"></span></button>
+        <button type="button" class="ledger-combo-bar ledger-combo-bar-child" data-ledger-series="department-pending" data-ledger-count="${row.pendingCount}" data-ledger-rate="${row.pendingRate.toFixed(1)}" data-ledger-bucket-key="${escapeHtml(row.label)}" data-ledger-drill="${pendingDrill}" aria-label="${escapeHtml(row.label)}待处理文件 ${row.pendingCount} 条"><span class="ledger-combo-bar-child-fill"></span></button>
         <button type="button" class="ledger-combo-point" data-ledger-series="pending-rate" data-ledger-count="${row.pendingCount}" data-ledger-rate="${row.pendingRate.toFixed(1)}" data-ledger-bucket-key="${escapeHtml(row.label)}" data-ledger-last="${index === rows.length - 1}" data-ledger-drill="${rateDrill}" title="${escapeHtml(row.label)}待处理占比 ${row.pendingRate.toFixed(1)}%" aria-label="${escapeHtml(row.label)}待处理占比 ${row.pendingRate.toFixed(1)}%"><span class="ledger-combo-point-label">${row.pendingRate.toFixed(0)}%</span></button>
         <small title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</small>
       </div>`;
     }).join("");
     return `<article class="ledger-chart-panel ledger-combo-panel ledger-department-combo-panel" style="min-height:156px">
-      <header><div><h3>部门文件数 / 待处理占比</h3><p>待处理率 = 非已发布/受控状态数 ÷ 部门文件总数，与顶部待处理同口径</p></div><span>双轴</span></header>
-      <div class="ledger-dual-axis-chart" id="adminLedgerDepartmentPendingChart" role="img" aria-label="柱为部门文件总数及其中非已发布或受控状态数，折线为待处理占比">
+      <header><div><h3>部门文件数 / 待处理占比</h3><p>待处理率 = 待处理文件数 ÷ 部门文件总数，与顶部待处理同口径</p></div><span>双轴</span></header>
+      <div class="ledger-dual-axis-chart" id="adminLedgerDepartmentPendingChart" role="img" aria-label="柱为部门文件总数及其中待处理文件数，折线为待处理占比">
         <div class="ledger-combo-legend" aria-hidden="true"><span data-ledger-series="department-total">柱 · 文件总数</span><span data-ledger-series="department-pending">内柱 · 待处理</span><span data-ledger-series="pending-rate">线 · 待处理率</span></div>
         <div class="ledger-combo-plot">
           <span class="ledger-combo-axis ledger-combo-axis-left" aria-hidden="true"><b>文件数</b><i>${maxTotal}</i><i>0</i></span><span class="ledger-combo-axis ledger-combo-axis-right" aria-hidden="true"><b>待处理率</b><i>100%</i><i>0</i></span>
@@ -1057,7 +1064,7 @@
       title: "状态 / 版本",
       subtitle: "当前状态与版本组合，点击筛选清单",
       items,
-      accessor: (item) => `${groupLabel(item.status)} · ${groupLabel(item.version, "未标版本")}`,
+      accessor: (item) => `${groupLabel(ledgerStatusLabel(item.status))} · ${groupLabel(item.version, "未标版本")}`,
     });
   }
 
@@ -1154,6 +1161,7 @@
       rows,
       outerSeries: "department-total",
       outerLabel: "部门二三四级文件总数",
+      plotMinWidth: rows.length * 72 + 16,
       lineSeries: "department-share",
       lineLabel: "部门占比",
       showComponentKey: true,
@@ -1372,12 +1380,12 @@
     const rows = matrixGroupRows(items, (item) => groupLabel(item.version, "未标版本")).map((row) => ({
       ...row,
       components: [
-        { key: "sop-controlled", label: "已发布", shortLabel: "发布", predicate: isControlled, colorIndex: 0 },
+        { key: "sop-controlled", label: "发布或受控", shortLabel: "受控", predicate: isControlled, colorIndex: 0 },
         { key: "sop-pending", label: "待同步 / 未发布", shortLabel: "待", predicate: (item) => !isControlled(item), colorIndex: 2 },
       ],
       linePredicate: (item) => !isControlled(item),
     }));
-    return renderMatrixCombo({ id: "adminLedgerSopMatrix", title: "版本 / 发布", subtitle: "每个版本按已发布和待同步或未发布拆分", items, rows, outerSeries: "sop-total", outerLabel: "版本总数", lineSeries: "sop-pending-rate", lineLabel: "待处理率" });
+    return renderMatrixCombo({ id: "adminLedgerSopMatrix", title: "版本 / 发布", subtitle: "每个版本按已发布或受控、待处理分组", items, rows, outerSeries: "sop-total", outerLabel: "版本总数", lineSeries: "sop-pending-rate", lineLabel: "待处理率" });
   }
 
   function externalMatrixPanel(items) {
@@ -1561,17 +1569,17 @@
       const controlled = files.filter(isControlled).length;
       const obsolete = state.items.filter((item) => item.ledgerType === "obsolete-document").length;
       metrics = [
-        ["台账总数", items.length, "当前在用文件台账"],
+        ["在用台账", items.length, "当前在用文件台账"],
         ["文件总数", files.length, "不含作废文件"],
-        ["已发布 / 受控", controlled, "当前有效文件"],
-        ["待处理", Math.max(0, files.length - controlled), "非已发布或受控状态"],
+        ["发布或受控", controlled, "当前有效文件"],
+        ["待处理", Math.max(0, files.length - controlled), "待处理文件"],
         ["已作废", obsolete, "独立作废文件台账，不计入总数"],
       ];
     } else if (CONTROLLED_CORE_TYPES.has(state.section)) {
       const controlled = items.filter(isControlled).length;
       metrics = [
         ["文件总数", items.length, SECTION_COPY[state.section][0]],
-        ["已发布 / 受控", controlled, "当前生命周期状态"],
+        ["发布或受控", controlled, "当前生命周期状态"],
         ["待处理", Math.max(0, items.length - controlled), "不含风险推断"],
         ["本年发布 / 生效", thisYear, "不是新增文件数"],
         ["事件日期覆盖", percentValue(dated, items.length), `${dated}/${items.length}`],
@@ -1583,7 +1591,7 @@
         ["外来文件", items.length, "当前清单"],
         ["来源类别", sourceTypes.size || "待补数据", "按来源字段"],
         ["适用体系", systems.size || "待补数据", "按适用体系字段"],
-        ["当前已受控", items.filter((item) => /(已完成|已受控|有效|正常)/.test(item.status)).length, "按当前状态"],
+        ["当前已受控", items.filter((item) => /(^受控$|已完成|已受控|有效|正常)/.test(String(item.status || "").trim())).length, "按当前状态"],
         ["事件日期覆盖", percentValue(dated, items.length), `${dated}/${items.length}`],
       ];
     } else if (state.section === "obsolete-document") {
@@ -1598,7 +1606,7 @@
     } else if (state.section === "sop") {
       metrics = [
         ["SOP总数", items.length, "当前目录"],
-        ["已发布", items.filter((item) => /已发布/.test(item.status)).length, "发布状态"],
+        ["已发布", items.filter((item) => /已发布|已发行/.test(item.status)).length, "发布状态"],
         ["待同步", items.filter((item) => /待同步/.test(item.status)).length, "待同步积压"],
         ["未发布", items.filter((item) => /未发布/.test(item.status)).length, "未发布记录"],
         ["同步日期覆盖", percentValue(dated, items.length), `${dated}/${items.length}`],
@@ -1606,7 +1614,7 @@
     } else if (state.section === "enterprise-standard") {
       metrics = [
         ["企业标准", items.length, "当前目录"],
-        ["已发布", items.filter((item) => /已发布/.test(item.status)).length, "状态快照"],
+        ["已发布", items.filter((item) => /已发布|已发行/.test(item.status)).length, "状态快照"],
         ["内部型号已映射", items.filter((item) => detailValue(item, "内部型号")).length, "映射覆盖"],
         ["更新文件已关联", items.filter((item) => detailValue(item, "更新后标准文件")).length, "文本关联"],
         ["发布日期覆盖", percentValue(dated, items.length), `${dated}/${items.length}`],
@@ -1647,6 +1655,8 @@
     }
     const ids = ["adminLedgerMetricAll", "adminLedgerMetricFile", "adminLedgerMetricGovernance", "adminLedgerMetricOperations", "adminLedgerMetricRisk"];
     ids.forEach((id, index) => setMetricCard(id, metrics[index][0], metrics[index][1], metrics[index][2], !!metrics[index][3]));
+    // Every active entry in the combined directory is a file.
+    byId("adminLedgerMetricFile").closest(".ledger-metric").hidden = state.section === "all" && metrics[0][1] === metrics[1][1];
   }
 
   function currentFilterValues() {
@@ -1659,7 +1669,7 @@
   function filterItems(items) {
     const filters = currentFilterValues();
     return items.filter((item) => {
-      if (filters.status !== "all" && item.status !== filters.status) return false;
+      if (filters.status !== "all" && ledgerStatusLabel(item.status) !== filters.status) return false;
       if (!filters.search) return true;
       const haystack = [
         item.title,
@@ -1669,7 +1679,7 @@
         viewDepartmentLevel2(item),
         item.owner,
         item.ledgerLabel,
-        item.status,
+        item.status, ledgerStatusLabel(item.status),
         item.risk,
         ...item.details.flatMap((entry) => [entry.label, entry.value]),
       ].join(" ").toLowerCase();
@@ -1755,7 +1765,7 @@
   function renderSubnav() {
     const counts = new Map();
     state.items.forEach((item) => counts.set(item.ledgerType, (counts.get(item.ledgerType) || 0) + 1));
-    document.querySelectorAll("[data-ledger-count]").forEach((node) => {
+    document.querySelectorAll("#portalLedgerSubnav [data-ledger-count]").forEach((node) => {
       if (node.dataset.ledgerCount === "all") {
         node.textContent = String(state.items.filter((item) => ACTIVE_LEDGER_TYPES.has(item.ledgerType)).length);
       } else {
@@ -1780,6 +1790,7 @@
 
   function setSection(section) {
     const value = SECTION_COPY[section] ? section : "all";
+    if (value !== state.section) window.FileViews?.reset("ledger");
     state.section = value;
     state.page = 1;
     state.chartFilter = null;
@@ -1852,6 +1863,18 @@
       : "-";
   }
 
+  function renderTile(item) {
+    const selected = state.selectedId === item.id;
+    const title = window.FileViews.title(item.title);
+    const reference = item.number || "";
+    return `<button type="button" class="file-view-tile" aria-expanded="${selected}" aria-controls="adminLedgerInspector"
+      data-ledger-kind="${escapeHtml(item.ledgerType)}" data-ledger-id="${escapeHtml(item.id)}" title="${escapeHtml(title)}">
+      ${window.FileViews.glyph}
+      <span class="file-view-name">${escapeHtml(title)}</span>
+      ${reference ? `<span class="file-view-meta">${escapeHtml(reference)}</span>` : ""}
+    </button>`;
+  }
+
   function renderRow(item) {
     const event = primaryEvent(item);
     const level = state.section === "level3" && item.ledgerType === "sop"
@@ -1867,12 +1890,13 @@
       ? `<div class="ledger-cell ledger-col-internal-model" role="cell" title="${escapeHtml(internalModel || "未登记")}">${escapeHtml(cleanText(internalModel || "未登记"))}</div>`
       : "";
     const controlledFile = currentControlledFile(item);
+    const title = window.FileViews?.title(item.title) || item.title;
     const titleMarkup = controlledFile
-      ? `<a class="ledger-controlled-link" data-ledger-controlled-view href="${controlledFileUrl(item.id)}" target="_blank" rel="noopener" aria-label="查看 ${escapeHtml(item.title)} 的受控文件">${escapeHtml(item.title)}</a>`
-      : escapeHtml(item.title);
+      ? `<a class="ledger-controlled-link" data-ledger-controlled-view href="${controlledFileUrl(item.id)}" target="_blank" rel="noopener" aria-label="查看 ${escapeHtml(title)} 的受控文件">${escapeHtml(title)}</a>`
+      : escapeHtml(title);
     return `
-      <div class="ledger-row${state.section === "enterprise-standard" ? " ledger-enterprise-row" : ""}" role="button" tabindex="0" aria-haspopup="dialog" data-ledger-id="${escapeHtml(item.id)}" data-ledger-open="${escapeHtml(item.id)}" aria-label="维护 ${escapeHtml(item.title)}">
-        <div class="ledger-cell ledger-col-title" role="cell" title="${escapeHtml(item.title)}">${titleMarkup}</div>
+      <div class="ledger-row${state.section === "enterprise-standard" ? " ledger-enterprise-row" : ""}" role="button" tabindex="0" aria-controls="adminLedgerInspector" aria-expanded="${state.selectedId === item.id}" data-ledger-id="${escapeHtml(item.id)}" data-ledger-open="${escapeHtml(item.id)}" aria-label="查看 ${escapeHtml(title)}">
+        <div class="ledger-cell ledger-col-title" role="cell" title="${escapeHtml(title)}"><span class="ledger-title-icon" aria-hidden="true"><svg class="portal-icon"><use href="#icon-file"/></svg></span><span class="ledger-title-text">${titleMarkup}</span></div>
         <div class="ledger-cell ledger-col-number" role="cell" title="${escapeHtml(item.number)}">${escapeHtml(item.number || "-")}</div>
         <div class="ledger-cell ledger-col-type" role="cell" title="${escapeHtml(level)}">${escapeHtml(cleanText(level))}</div>
         ${enterpriseModelCell}
@@ -1882,8 +1906,56 @@
         <div class="ledger-cell ledger-col-owner" role="cell" title="${escapeHtml(item.owner)}">${escapeHtml(cleanText(item.owner))}</div>
         <div class="ledger-cell ledger-col-approval" role="cell" title="${escapeHtml(auxiliary)}">${escapeHtml(cleanText(auxiliary))}</div>
         <div class="ledger-cell ledger-col-date" role="cell" title="${escapeHtml(event ? `${event.label}：${event.value}` : "待补数据")}">${escapeHtml(event?.value || "-")}</div>
-        <div class="ledger-cell ledger-col-status" role="cell"><span class="ledger-tag ${tagTone(item.status)}">${escapeHtml(cleanText(item.status))}</span></div>
+        <div class="ledger-cell ledger-col-status" role="cell"><span class="ledger-tag ${tagTone(item.status)}">${escapeHtml(cleanText(ledgerStatusLabel(item.status)))}</span></div>
       </div>`;
+  }
+
+  function renderInspector(item) {
+    const panel = byId("adminLedgerInspector");
+    panel.hidden = !item;
+    state.selectedId = item?.id || "";
+    if (!item) return;
+    byId("adminLedgerInspectorTitle").textContent = window.FileViews?.title(item.title) || item.title;
+    const status = byId("adminLedgerInspectorStatus");
+    status.textContent = ledgerStatusLabel(item.status);
+    status.hidden = !item.status;
+    status.className = `ledger-tag ${tagTone(item.status)}`;
+    const reference = byId("adminLedgerInspectorReference");
+    reference.innerHTML = [["编号", item.number], ["版本", item.version]].filter(([, value]) => value)
+      .map(([label, value]) => `<span><span class="ledger-visually-hidden">${label} </span>${escapeHtml(value)}</span>`).join("");
+    reference.hidden = !reference.children.length;
+    const schema = tableSchema();
+    const fields = [
+      ["级别 / 类别", item.ledgerLabel], ["一级部门", viewDepartmentLevel1(item)],
+      ["二级部门", viewDepartmentLevel2(item)], [schema.owner, item.owner], [schema.auxiliary, rowAuxiliary(item)],
+    ];
+    if (item.ledgerType === "enterprise-standard") fields.push(["内部型号", detailValue(item, "内部型号")]);
+    const file = currentControlledFile(item);
+    byId("adminLedgerInspectorFields").innerHTML = fields.map(([label, value]) =>
+      `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(cleanText(value, "—"))}</dd></div>`
+    ).join("") + (file ? `<div><dt>受控文件</dt><dd><a href="${controlledFileUrl(item.id)}" target="_blank" rel="noopener">${escapeHtml(file.name)}</a></dd></div>` : "");
+
+    const dates = LIFECYCLE_DATE_FIELDS.filter(([, key]) => parseLedgerDate(item[key]))
+      .map(([label, key]) => ({ label: label.replace(/日期$/, ""), value: formatLedgerDate(item[key]) }));
+    const event = primaryEvent(item);
+    if (event && !dates.some(({ label, value }) => label === event.label && value === event.value)) {
+      dates.push({ label: event.label, value: event.value });
+    }
+    dates.sort((a, b) => parseLedgerDate(a.value) - parseLedgerDate(b.value));
+    const milestones = byId("adminLedgerMilestones");
+    milestones.hidden = !dates.length;
+    milestones.querySelector("ol").innerHTML = dates.map(({ label, value }) =>
+      `<li><span>${escapeHtml(label)}</span><time>${escapeHtml(value)}</time></li>`
+    ).join("");
+  }
+
+  function inspectRow(row) {
+    const item = state.filtered.find((entry) => entry.id === row.dataset.ledgerId);
+    if (!item) return;
+    byId("adminLedgerList").querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
+    row.setAttribute("aria-expanded", "true");
+    renderInspector(item);
+    byId("adminLedgerInspectorTitle").focus({ preventScroll: true });
   }
 
   function renderList() {
@@ -1898,12 +1970,27 @@
     state.page = Math.min(Math.max(1, state.page), totalPages);
     const start = (state.page - 1) * PAGE_SIZE;
     const visibleItems = state.filtered.slice(start, start + PAGE_SIZE);
-    list.innerHTML = visibleItems.map(renderRow).join("");
+    renderInspector(visibleItems.find((item) => item.id === state.selectedId));
+    const grid = window.FileViews?.read("ledger") === "grid";
+    const table = list.closest(".ledger-table-inner");
+    table.classList.toggle("ledger-icon-view", grid);
+    table.querySelector(".ledger-table-head").hidden = grid;
+    list.classList.toggle("file-view-grid", grid);
+    list.dataset.fileLayout = grid ? "grid" : "list";
+    if (grid) window.FileViews.applyGridColumns(list, "ledger", byId("adminLedgerViewMode").dataset.account);
+    list.innerHTML = visibleItems.map(grid ? renderTile : renderRow).join("");
     list.hidden = !visibleItems.length;
     empty.hidden = !!visibleItems.length;
     empty.textContent = state.loaded ? "当前筛选条件下暂无记录" : "正在读取台账数据…";
     if (count) count.textContent = `${state.filtered.length} 条记录`;
-    if (pageLabel) pageLabel.textContent = `第 ${state.page} / ${totalPages} 页`;
+    if (pageLabel) {
+      pageLabel.textContent = `第 ${state.page} / ${totalPages} 页`;
+      pageLabel.parentElement.hidden = totalPages <= 1;
+    }
+    const { search, status } = currentFilterValues();
+    const hasChartSelection = [state.selectedTypeChartTypes, state.selectedTypes, state.selectedDepartmentTypes,
+      state.selectedChartDepartments, state.selectedDepartments].some((selection) => selection.size);
+    byId("adminLedgerResetBtn").hidden = !(search || status !== "all" || state.chartFilter || state.timeFilterActive || hasChartSelection || state.periodOffset);
     if (prev) prev.disabled = state.page <= 1;
     if (next) next.disabled = state.page >= totalPages;
   }
@@ -1918,7 +2005,8 @@
       const operator = state.catalog?.updatedBy ? ` · ${state.catalog.updatedBy}` : "";
       updated.textContent = date && !Number.isNaN(date.getTime())
         ? `更新于 ${date.toLocaleString("zh-CN", { hour12: false })}${operator}`
-        : "原始导入快照受保护，维护内容独立保存";
+        : "";
+      updated.hidden = !updated.textContent;
     }
   }
 
@@ -2065,7 +2153,7 @@
           ${formField("版本", "version", item.version)}
           ${formField("责任人", "owner", item.owner)}
           ${formField("历史生效 / 发布日期", "effectiveDate", item.effectiveDate)}
-          ${formField("状态", "status", item.status, { readonly: isApprovedDocumentImport(item) })}
+          ${formField("状态", "status", ledgerStatusLabel(item.status), { readonly: isApprovedDocumentImport(item) })}
         </div>${departmentDatalistMarkup()}</section>
         ${controlledFileSection(item, { creating })}
         ${lifecycleFields(item)}
@@ -2145,6 +2233,7 @@
         value: String(control.value || "").trim(),
       })),
     };
+    if (payload.status === ledgerStatusLabel(current.status)) payload.status = current.status;
     if (isApprovedDocumentImport(current)) delete payload.status;
     return payload;
   }
@@ -2296,7 +2385,13 @@
     if (empty) { empty.hidden = false; empty.textContent = message || "台账数据加载失败"; }
   }
 
-  async function ensureLoaded({ force = false } = {}) {
+  async function ensureLoaded({ force = false, username } = {}) {
+    const mode = byId("adminLedgerViewMode");
+    if (window.FileViews && username && mode.dataset.account !== username) {
+      mode.dataset.account = username;
+      mode.innerHTML = window.FileViews.columnControl("ledger", username) + window.FileViews.control("ledger", "台账文件视图");
+      window.FileViews.bind(mode, "ledger", renderList);
+    }
     if (state.loading || (state.loaded && !force)) return;
     state.loading = true;
     renderError("正在读取台账数据…");
@@ -2383,6 +2478,24 @@
   function bind() {
     if (document.documentElement.dataset.adminLedgerBound === "2") return;
     document.documentElement.dataset.adminLedgerBound = "2";
+    const tools = byId("adminLedgerTools");
+    const summary = tools.querySelector("summary");
+    document.addEventListener("click", (event) => {
+      if (!tools.open) return;
+      if (!tools.contains(event.target) || event.target.closest("button")) tools.open = false;
+    });
+    tools.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !tools.open) return;
+      tools.open = false;
+      summary.focus();
+    });
+    byId("adminLedgerInspectorClose").addEventListener("click", () => {
+      const row = byId("adminLedgerList").querySelector('[aria-expanded="true"]');
+      renderInspector(null);
+      row?.setAttribute("aria-expanded", "false");
+      row?.focus();
+    });
+    byId("adminLedgerInspectorEdit").addEventListener("click", (event) => openDetail(state.selectedId, event.currentTarget));
     ["adminLedgerSearch", "adminLedgerStatusFilter"].forEach((id) => {
       const control = byId(id);
       if (control) control.addEventListener(id === "adminLedgerSearch" ? "input" : "change", () => {
@@ -2391,7 +2504,7 @@
       });
     });
     byId("adminLedgerResetBtn")?.addEventListener("click", resetFilters);
-    byId("adminLedgerCreateBtn")?.addEventListener("click", (event) => openCreate(event.currentTarget));
+    byId("adminLedgerCreateBtn")?.addEventListener("click", (event) => openCreate(summary));
     document.addEventListener("click", (event) => {
       ["adminLedgerAdvancedFilterMenu", "adminLedgerDepartmentFilterMenu"].forEach((id) => {
         const menu = byId(id);
@@ -2569,12 +2682,12 @@
       if (!row) return;
       const interactive = event.target.closest?.("a, button, input, select, textarea, summary, [contenteditable='true'], [role='button'], [role='link']");
       if (interactive && interactive !== row) return;
-      openDetail(row.getAttribute("data-ledger-id"), row);
+      inspectRow(row);
     });
     byId("adminLedgerList")?.addEventListener("keydown", (event) => {
       if (!event.target.matches?.("[data-ledger-id]") || !["Enter", " "].includes(event.key)) return;
       event.preventDefault();
-      openDetail(event.target.getAttribute("data-ledger-id"), event.target);
+      inspectRow(event.target);
     });
     byId("adminLedgerDetailBody")?.addEventListener("input", (event) => {
       if (event.target.matches?.("[data-ledger-controlled-input]")) return;
@@ -2592,6 +2705,7 @@
     });
     const kpiDialog = byId("adminLedgerKpiDialog");
     byId("adminLedgerKpiDefinitionBtn")?.addEventListener("click", () => kpiDialog?.showModal());
+    kpiDialog?.addEventListener("close", () => summary.focus());
     byId("adminLedgerKpiDialogClose")?.addEventListener("click", () => kpiDialog?.close());
     kpiDialog?.addEventListener("click", (event) => { if (event.target === kpiDialog) kpiDialog.close(); });
     document.addEventListener("keydown", (event) => {

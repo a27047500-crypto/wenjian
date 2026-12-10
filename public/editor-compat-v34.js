@@ -1,6 +1,46 @@
 (() => {
     "use strict";
 
+    window.getEditorTemplateTabTitle = mode => {
+        switch (String(mode || "").trim().toLowerCase()) {
+            case "core-fixed": return "模板2";
+            case "fully-flexible": return "模板3";
+            default: return "模板1";
+        }
+    };
+    const entryParams = new URLSearchParams(location.search);
+    if (!entryParams.get("doc")) document.title = window.getEditorTemplateTabTitle(entryParams.get("template"));
+
+    // Hit testing is in viewport pixels. Saved dimensions and page limits use CSS pixels.
+    function viewportScale() {
+        return window.PlatformDisplay?.layoutScale() || 1;
+    }
+    // 20261201 perf: one MediaQueryList instead of creating one per measurement.
+    const PRINT_MEDIA = matchMedia("print");
+    function paperScale(node) {
+        const target = node?.commonAncestorContainer || node;
+        const element = target?.nodeType === 1 ? target : target?.parentElement;
+        const paper = element?.closest(".a4-page, .a4-page-landscape") || element;
+        if (paper?.currentCSSZoom) return paper.currentCSSZoom;
+        const wrapper = element?.closest("#document-wrapper");
+        if (wrapper?.hasAttribute("data-print-scale-measurement")) return 1;
+        const documentScale = wrapper && !PRINT_MEDIA.matches ? window.getEditorDocumentZoom?.() || 1 : 1;
+        return viewportScale() * documentScale;
+    }
+    function paperRect(node) {
+        const rect = node.getBoundingClientRect();
+        const scale = paperScale(node);
+        return {
+            left: rect.left / scale, right: rect.right / scale,
+            top: rect.top / scale, bottom: rect.bottom / scale,
+            width: rect.width / scale, height: rect.height / scale,
+        };
+    }
+    function viewportPixels(value) {
+        return value / viewportScale() + "px";
+    }
+    window.EditorGeometry = Object.freeze({paperScale, paperRect, viewportScale, viewportPixels});
+
     const VERSION = "20260924-table-integrity-v1";
     const PAGE_SELECTOR = ".a4-page, .a4-page-landscape";
     const TABLE_SELECTOR =
@@ -536,7 +576,7 @@
             const columnCount = matrixColumnCount(table);
             if (!columnCount) return window.getMatrixRowHtml(type);
             const referenceCells = Array.from(
-                table.querySelector("tbody tr:last-child")?.cells ||
+                table.querySelector(":scope > tbody > tr:last-child")?.cells ||
                     table.querySelector("thead tr")?.cells ||
                     []
             );
@@ -564,7 +604,13 @@
     function normalizeResponsibilityHeaders(root = document) {
         root.querySelectorAll?.(".matrix-wrapper").forEach((wrapper) => {
             const header = wrapper.querySelector("thead");
-            if (!(header?.textContent || "").includes("责任主体")) return;
+            // Any 职责 table, also when the first header cell was renamed (e.g. 角色名称):
+            // its saved type, or the same header words the editor uses to recognise it.
+            const isResponsibility =
+                wrapper.dataset?.matrixType === "responsibility" ||
+                wrapper.querySelector("table")?.dataset?.matrixType === "responsibility" ||
+                /责任主体|岗位职责|核心职责|职责描述|职责与权限/.test(header?.textContent || "");
+            if (!header || !isResponsibility) return;
             // Unwrap list markup, never delete its text/formatting/comment anchors.
             Array.from(header.querySelectorAll("ul, ol, li")).reverse().forEach((node) => {
                 if (node.tagName === "LI" && node.nextElementSibling?.tagName === "LI") node.append(document.createElement("br"));
@@ -1077,15 +1123,15 @@
         const top = Math.min(...rects.map((rect) => rect.top));
         const right = Math.max(...rects.map((rect) => rect.right));
         if (pageRect && window.innerWidth - pageRect.right >= 260) {
-            toolbar.style.left = `${pageRect.right + 150}px`;
-            toolbar.style.top = `${Math.max(54, top)}px`;
+            toolbar.style.left = `${(pageRect.right + 150) / viewportScale()}px`;
+            toolbar.style.top = `${Math.max(54, top) / viewportScale()}px`;
             toolbar.style.transform = "translate(-50%, 0)";
         } else {
             toolbar.style.left = `${Math.min(
                 window.innerWidth - 20,
                 right
-            )}px`;
-            toolbar.style.top = `${Math.max(54, top - 8)}px`;
+            ) / viewportScale()}px`;
+            toolbar.style.top = `${Math.max(54, top - 8) / viewportScale()}px`;
             toolbar.style.transform = "translate(-100%, -100%)";
         }
         toolbar.classList.remove("opacity-0", "pointer-events-none");
@@ -1422,7 +1468,7 @@
             if (!hit) return;
             if (hit.row) {
                 window.pushUndo?.();
-                const scale = window.getEditorDocumentZoom?.() || 1;
+                const scale = paperScale(hit.row);
                 resizeState = {row: hit.row, startY: event.clientY, height: hit.row.getBoundingClientRect().height, scale};
                 document.body.classList.add("v32-column-resizing");
                 event.preventDefault();
@@ -1512,11 +1558,11 @@
         const panelLeft = panel?.classList.contains("open")
             ? panel.getBoundingClientRect().left
             : window.innerWidth;
-        toolbar.style.left = `${Math.min(
+        toolbar.style.left = window.EditorGeometry.viewportPixels(Math.min(
             panelLeft - 16,
             rect.left + rect.width / 2
-        )}px`;
-        toolbar.style.top = `${Math.max(52, rect.top - 8)}px`;
+        ));
+        toolbar.style.top = window.EditorGeometry.viewportPixels(Math.max(52, rect.top - 8));
         toolbar.style.transform = "translate(-50%, -100%)";
         toolbar.classList.remove("opacity-0", "pointer-events-none");
     }

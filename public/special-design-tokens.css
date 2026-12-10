@@ -1,0 +1,49 @@
+/* Shared visual roles for the file platform and its project board. */
+:root {
+    --wb-font: var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+    --wb-weight-regular: 400;
+    --wb-weight-heading: 600;
+    --wb-weight-metric: 600;
+    --wb-caption: 10px;
+    --wb-control: 11px;
+    --wb-heading: 14px;
+    --wb-body: 12px;
+    --wb-title: 16px;
+    --wb-metric: 22px;
+    --wb-type-heading: var(--wb-weight-heading) var(--wb-heading)/1.4 var(--wb-font);
+    --wb-type-body: var(--wb-weight-regular) var(--wb-body)/1.5 var(--wb-font);
+    --wb-type-control: var(--wb-weight-regular) var(--wb-control)/1.4 var(--wb-font);
+    --wb-blue: #0088ff;
+    --wb-accent: #005bb7;
+    --wb-blue-mid: #3399ff;
+    --wb-blue-edge: #bddcff;
+    --wb-blue-tint: #eaf4ff;
+    --wb-success: #267046;
+    --wb-success-tint: #e5f2e9;
+    --wb-in-progress: #3d6487;
+    --wb-in-progress-tint: #edf3f8;
+    --wb-line: #dfe4eb;
+    --wb-bg: #f5f6f8;
+    --wb-surface: #fff;
+    --wb-record-inset: clamp(12px,1.8vw,26px);
+    --wb-record-inspector-bg: #f5f6f8;
+    --wb-split-card-gap: 12px;
+    --wb-split-card-border: 1px solid var(--wb-line);
+    --wb-split-card-radius: var(--ios-panel-radius);
+    --wb-file-detail-track: minmax(240px,34%);
+    --wb-muted: #5d6470;
+    --wb-ink: #20252c;
+    --ios-panel-radius: 16px;
+    --wb-module-gap: 16px;
+    --ios-control-radius: 12px;
+    --ios-group-fill: #f0f2f5;
+    --ios-glass: rgba(255,255,255,.85);
+    --ios-glass-edge: rgba(255,255,255,.9);
+    --ios-glass-filter: saturate(130%) blur(16px);
+    --ios-press-duration: 140ms;
+    --ios-ease: cubic-bezier(.22,.74,.22,1);
+    --ios-shadow: 0 2px 6px rgba(48,52,58,.05), 0 1px 2px rgba(48,52,58,.055);
+}
+@media (max-width:760px) {
+    :root {--wb-module-gap:12px;}
+}

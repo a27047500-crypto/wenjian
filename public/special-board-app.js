@@ -1,4 +1,4 @@
-// Extracted from special-board.html for faster first paint. Version: 20260517-audit-compact-table-ui
+// Extracted from special-board.html for faster first paint.
     let chartLoaderPromise = null;
 
     const loadDeferredScript = (src) => new Promise((resolve, reject) => {
@@ -21,6 +21,23 @@
         document.head.appendChild(script);
     });
 
+    // Chart.js uses pointer offsets in visual pixels under CSS zoom, but its plots use layout pixels.
+    const planChartPointer = {
+        id:'planScreenCoordinates',
+        beforeEvent(chart, args) {
+            if ((window.PlatformDisplay?.layoutScale() || 1) === 1) return;
+            const event = args.event;
+            const native = event.native;
+            const point = native?.touches?.[0] || native?.changedTouches?.[0] || native;
+            if (!point || event.type === 'mouseout' || !Number.isFinite(point.clientX)) return;
+            const rect = chart.canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            event.x = (point.clientX-rect.left)*chart.width/rect.width;
+            event.y = (point.clientY-rect.top)*chart.height/rect.height;
+            args.inChartArea = chart.isPointInArea(event);
+        }
+    };
+
     const registerChartDataLabels = () => {
         try {
             if (typeof window.Chart !== 'undefined' && typeof window.ChartDataLabels !== 'undefined') {
@@ -37,8 +54,8 @@
             return true;
         }
         if (!chartLoaderPromise) {
-            chartLoaderPromise = loadDeferredScript('https://cdn.jsdelivr.net/npm/chart.js')
-                .then(() => loadDeferredScript('https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2'))
+            chartLoaderPromise = loadDeferredScript('/vendor/special-charts/chart-4.6.2.min.js')
+                .then(() => loadDeferredScript('/vendor/special-charts/datalabels-2.2.0.min.js'))
                 .then(() => {
                     registerChartDataLabels();
                     return true;
@@ -55,6 +72,39 @@
     // 强制安全字符串处理函数
     const safeString = (val) => (val === null || val === undefined) ? '' : String(val);
     
+    // Keep the original filename for downloads, search and file-type icons.
+    function displayFileName(name) {
+        return safeString(name).trim().replace(/\.pdf$/i, '').trimEnd() || '未命名文件';
+    }
+
+    function boardFileAccount() {
+        return window.__specialSessionUser?.username || window.__currentUser?.username || '';
+    }
+
+    function boardColumnFooter(scope, page) {
+        return `<footer class="board-file-density">${FileViews.columnControl(scope, boardFileAccount())}${FileViews.pageControl(scope, page)}</footer>`;
+    }
+
+    function boardGridAttrs(scope) {
+        return FileViews.gridColumnAttrs(scope, boardFileAccount());
+    }
+
+    // Slice across group boundaries so each file counts once, even on a mixed-department or mixed-date page.
+    function pageBoardGroups(groups, scope, contextKey) {
+        const total = groups.reduce((sum, [, rows]) => sum + rows.length, 0);
+        const page = FileViews.pageWindow(scope, total, contextKey);
+        const visible = [];
+        let offset = 0;
+        for (const [key, rows] of groups) {
+            const from = Math.max(0, page.start - offset);
+            const to = Math.min(rows.length, page.end - offset);
+            if (from < to) visible.push([key, rows.slice(from, to)]);
+            offset += rows.length;
+            if (offset >= page.end) break;
+        }
+        return {page, visible, total};
+    }
+
     const getLocalDate = (dateStr) => {
         if (!dateStr) return new Date();
         const parts = safeString(dateStr).split('-');
@@ -66,6 +116,35 @@
         return `${dateObj.getFullYear()}-${pad(dateObj.getMonth()+1)}-${pad(dateObj.getDate())}`;
     };
 
+    const sipocMetaFields = [
+        { key:'owner', label:'过程所有者', input:'metaOwner', hint:'填岗位' },
+        { key:'start', label:'流程起点', input:'metaStart', hint:'何时触发？' },
+        { key:'end', label:'流程终点', input:'metaEnd', hint:'何时结束？' },
+        { key:'kpi', label:'关键指标（KPI）', input:'metaKpi', hint:'如：及时率>98%' },
+        { key:'iso', label:'适用 ISO 标准', input:'metaIso', hint:'' }
+    ];
+    const sipocStepFields = [
+        { key:'s', label:'供方 (S)', hint:'【角色】如: 仓管' },
+        { key:'i', label:'输入 (I)', hint:'【名词】如: 待检物料' },
+        { key:'i_req', label:'输入要求', hint:'满足什么条件' },
+        { key:'p', label:'步骤 (P)', hint:'【动宾】如: 检验物料' },
+        { key:'action', label:'动作描述', hint:'具体怎么做' },
+        { key:'control', label:'控制依据', hint:'【依据】如: SOP' },
+        { key:'role', label:'责任人', hint:'【岗位】' },
+        { key:'evidence', label:'记录/证据', hint:'【留痕】如: 检验单' },
+        { key:'o', label:'输出 (O)', hint:'【名词】如: 合格品' },
+        { key:'o_req', label:'输出要求', hint:'合格标准' },
+        { key:'c', label:'客户 (C)', hint:'【下游角色】' }
+    ];
+
+    const processMilestones = [
+        { key:'dateId', input:'inpDateId', label:'流程识别' },
+        { key:'dateSipoc', input:'inpDateSipoc', label:'SIPOC 梳理' },
+        { key:'dateDoc', input:'inpDateDoc', label:'文件编制/定稿' },
+        { key:'dateFinal', input:'inpDateFinal', label:'签发上传发布' }
+    ];
+    const processMilestoneDate = (process, key) => process[key] || (key === 'dateId' ? process.startTime : '') || '';
+
     const getDefaultDates = () => {
         let base = formatLocalDate(new Date());
         let d1 = getLocalDate(base); d1.setDate(d1.getDate() + 2); let sipoc = formatLocalDate(d1);
@@ -73,6 +152,8 @@
         let d3 = getLocalDate(doc); d3.setDate(d3.getDate() + 3); let final = formatLocalDate(d3);
         return { dateId: base, dateSipoc: sipoc, dateDoc: doc, dateFinal: final };
     };
+
+    // Workflow keys in saved board data also drive reports and filters.
 
     const escapeHTML = (str) => {
         const s = safeString(str);
@@ -108,19 +189,29 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
-    window.showToast = (msg, type='success') => {
-        const t = document.createElement('div');
-        t.style.cssText = `position:fixed; top:20px; left:50%; transform:translateX(-50%); background:${type==='error'?'#ef4444':'#10b981'}; color:white; padding:10px 24px; border-radius:8px; z-index:99999; box-shadow:0 4px 12px rgba(0,0,0,0.2); font-size:13px; font-weight:600; transition:all 0.3s ease; opacity:0; margin-top:-10px; pointer-events:none;`;
-        t.innerText = msg; document.body.appendChild(t);
-        requestAnimationFrame(() => { t.style.opacity = '1'; t.style.marginTop = '0'; });
-        setTimeout(() => { t.style.opacity = '0'; t.style.marginTop = '-10px'; setTimeout(() => t.remove(), 300); }, 3000);
+    let noticeTimer;
+    window.showToast = (message, type = 'success') => {
+        clearTimeout(noticeTimer);
+        document.getElementById('boardNotice')?.remove();
+        const notice = document.createElement('div');
+        notice.id = 'boardNotice';
+        notice.className = type === 'error' ? 'board-notice-error' : 'board-notice-success';
+        notice.setAttribute('role',type === 'error' ? 'alert' : 'status');
+        notice.setAttribute('popover','manual');
+        notice.textContent = message;
+        document.body.appendChild(notice);
+        notice.showPopover?.();
+        noticeTimer = setTimeout(() => notice.remove(), type === 'error' ? 5500 : 3000);
     };
 
-    window.customConfirm = (msg, callback) => {
-        const m = document.getElementById('confirmModal');
-        document.getElementById('confirmText').innerText = msg;
-        document.getElementById('confirmYesBtn').onclick = () => { m.close(); callback(); };
-        m.showModal();
+    window.customConfirm = (action, message, callback) => {
+        const modal = document.getElementById('confirmModal');
+        const button = document.getElementById('confirmYesBtn');
+        document.getElementById('confirmTitle').textContent = action;
+        document.getElementById('confirmText').textContent = message;
+        button.textContent = action;
+        button.onclick = () => { modal.close(); callback(); };
+        modal.showModal();
     };
 
     window.openGuide = () => { document.getElementById('guideModal').showModal(); };
@@ -181,8 +272,9 @@
     const app = {
         data: { currentDept: null, depts: [], arch: [], overviewNotes: { depts: '', modules: '', flows: '', sipoc: '', drafting: '', final: '', published: '' }, plans: [], deptOrg: {} },
         deletedStack: [],
-        currentOverviewTab: 'depts',
+        currentOverviewTab: 'published',
         overviewFilterDepts: null,
+        overviewSection: 'progress',
         currentPlanMonth: formatLocalDate(new Date()).slice(0, 7),
         currentPlanDept: '',
         currentPlanStatus: '',
@@ -196,7 +288,6 @@
         currentPlanReportDeptScrollLeft: 0,
         currentViewType: 'dept',
         
-        mindMapScale: 1, isDragging: false, startX: 0, startY: 0, scrollLeft: 0, scrollTop: 0,
         currentPdfTarget: null, 
         charts: {}, 
 
@@ -293,7 +384,9 @@
 
         downloadLocalVersion() {
             try {
+                window.boardLocation.restorePageTools();
                 const clonedDoc = document.documentElement.cloneNode(true);
+                clonedDoc.querySelector('body').removeAttribute('data-host-board-nav');
 
                 // 剥离 Gemini Canvas 框架注入的脚本（含 Firebase 凭证、API 拦截器等）
                 const headEl = clonedDoc.querySelector('head');
@@ -334,7 +427,7 @@
         
         exportData() {
             try {
-                const dataStr = JSON.stringify({ depts: this.data.depts, arch: this.data.arch, notes: this.data.overviewNotes, plans: this.data.plans, deptOrg: this.data.deptOrg, version: "14.0" }, null, 2);
+                const dataStr = JSON.stringify(window.boardOrgNames.toStorage({ depts: this.data.depts, arch: this.data.arch, notes: this.data.overviewNotes, plans: this.data.plans, deptOrg: this.data.deptOrg, version: "14.0" }), null, 2);
                 const blob = new Blob([dataStr], {type: "application/json"}); const url = URL.createObjectURL(blob);
                 const a = document.createElement('a'); a.href = url; a.download = `文件专项数据_${new Date().toISOString().split('T')[0]}.json`;
                 a.click(); showToast("JSON 数据已导出");
@@ -345,9 +438,9 @@
             const file = input.files[0]; if (!file) return; const reader = new FileReader();
             reader.onload = async (e) => {
                 try {
-                    const json = JSON.parse(e.target.result);
+                    const json = window.boardOrgNames.toDisplay(JSON.parse(e.target.result));
                     if (json.depts && json.arch) { 
-                        customConfirm("是否执行【智能合并】？\n\n将以导入文件为基准，安全合并本地新增的数据。\n（已存在的记录以导入文件为准更新，本地独有的记录保留）", async () => { 
+                        customConfirm("合并数据", "是否执行【智能合并】？\n\n将以导入文件为基准，安全合并本地新增的数据。\n（已存在的记录以导入文件为准更新，本地独有的记录保留）", async () => { 
                             window.__specialImporting = true;
                             try {
                                 // 部门去重合并（保留顺序：导入文件优先 + 本地独有的追加在后）
@@ -403,7 +496,7 @@
                                     const remoteRes = await fetch('/api/special-board', { method: 'GET', credentials: 'include', cache: 'no-store' });
                                     const remoteJson = await remoteRes.json().catch(() => ({}));
                                     if (remoteRes.ok && remoteJson && remoteJson.data) {
-                                        const r = remoteJson.data;
+                                        const r = window.boardOrgNames.presentBoard(remoteJson.data);
                                         this.data.depts = Array.isArray(r.depts) ? r.depts : [];
                                         this.data.arch = Array.isArray(r.arch) ? r.arch : [];
                                         this.data.overviewNotes = r.notes || { depts: '', modules: '', flows: '', sipoc: '', drafting: '', final: '', published: '' };
@@ -440,7 +533,7 @@
         },
         
         resetData() { 
-            customConfirm("⚠️ 确定要恢复默认数据吗？这将清空所有 PDF 附件！", async () => { 
+            customConfirm("恢复默认数据", "⚠️ 确定要恢复默认数据吗？这将清空所有 PDF 附件！", async () => { 
                 try {
                     this.loadDefault();
                     const saveOk = await this.save({ manual: true, force: true, timeoutMs: 30000 });
@@ -521,39 +614,41 @@
             document.addEventListener('mouseup', onUp);
         },
 
-        async renameDept(idx) {
-            const oldName = this.data.depts[idx];
-            const newName = prompt("📝 请输入新的部门名称：", oldName);
-            if (newName && newName.trim() !== "" && newName !== oldName) {
-                const trimmedName = newName.trim();
-                if (this.data.depts.includes(trimmedName)) {
-                    showToast("该部门名称已存在！", "error");
-                    return;
-                }
-                
-                // Update Name
-                this.data.depts[idx] = trimmedName;
-                
-                // Sync Architecture Data
-                if (Array.isArray(this.data.arch)) {
-                    this.data.arch.forEach(m => {
-                        if (m.dept === oldName) m.dept = trimmedName;
-                    });
-                }
-                
-                // Sync Plan Data
-                if (Array.isArray(this.data.plans)) {
-                    this.data.plans.forEach(p => {
-                        if (p.dept === oldName) p.dept = trimmedName;
-                    });
-                }
-                
-                await this.save();
-                if (this.currentDept === oldName) this.currentDept = trimmedName;
-                this.renderNav();
-                this.reRenderCurrentView();
-                showToast("部门名称及其下属数据已同步更新！");
-            }
+        renameDept(idx) {
+            return this.renameOrgNode(this.data.depts[idx]);
+        },
+
+        renameOrgNode(name) {
+            if (!name || !this.isSpecialAdmin()) return;
+            const modal = document.getElementById('appModal');
+            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal');
+            const title = this.isBusinessDept(name) ? '修改部门名称' : '修改组织名称';
+            document.getElementById('modalTitle').textContent = title;
+            const body = document.getElementById('modalFormContainer');
+            body.style.display = 'block';
+            body.innerHTML = '<form id="orgRenameForm" class="form-group"><label for="orgNewName" class="form-label">新名称</label><input required maxlength="120" id="orgNewName" class="form-input"><div id="orgRenameError" role="alert"></div></form>';
+            const input = body.querySelector('input');
+            input.value = name;
+            document.getElementById('modalFooter').innerHTML = '<button type="button" class="btn btn-outline" id="orgRenameCancel">取消</button><button type="submit" form="orgRenameForm" class="btn btn-primary">保存</button>';
+            document.getElementById('orgRenameCancel').onclick = () => modal.close();
+            body.querySelector('form').onsubmit = async event => {
+                event.preventDefault();
+                const label = input.value.trim();
+                if (!label) { body.querySelector('[role="alert"]').textContent = '请输入新名称。'; input.focus(); return; }
+                if (label === name) { modal.close(); return; }
+                const submit = modal.querySelector('button[type="submit"]');
+                submit.disabled = true;
+                try {
+                    await this.commitOrgNode('rename', name, label);
+                    modal.close();
+                    showToast('名称已保存');
+                } catch (error) {
+                    body.querySelector('[role="alert"]').textContent = error.message;
+                } finally { submit.disabled = false; }
+            };
+            modal.showModal();
+            input.focus();
+            input.select();
         },
 
         renderNav() {
@@ -561,146 +656,133 @@
                 const nav = document.getElementById('deptNav');
                 if (!nav) return;
                 this.normalizeDeptOrgBusinessFlags();
-                nav.innerHTML = '';
-                this._navCollapsed = this._navCollapsed || {};
-                const roots = this.buildOrgTree();
-                const hasTree = roots.some(node => node.children && node.children.length);
-                const maxDepth = 4;
-                const renderDeptItem = (node, depth, options = {}) => {
-                    const d = node.name;
-                    const idx = this.data.depts.indexOf(d);
-                    const active = this.currentViewType === 'dept' && this.currentDept === d;
-                    const safeDept = escapeHTML(d);
-                    const hasChildren = options.hasChildren === true;
-                    const collapsed = options.collapsed === true;
-                    const caret = hasChildren
-                        ? `<span class="nav-caret" data-org-toggle="${safeDept}">${collapsed ? '›' : '⌄'}</span>`
-                        : `<span class="nav-caret nav-caret-placeholder"></span>`;
-                    return `
-                        <div class="nav-item nav-tree-item nav-depth-${Math.min(depth, maxDepth)} ${active ? 'active' : ''}" data-dept="${safeDept}" data-idx="${idx}" style="--nav-depth:${Math.min(depth, maxDepth)}">
-                            <span class="nav-item-label">
-                                ${caret}
-                                <span class="nav-folder-icon">📂</span>
-                                <span class="nav-name">${safeDept}</span>
-                            </span>
-                        </div>
-                    `;
-                };
-                const renderOrgHeader = (node, depth, options = {}) => {
-                    const collapsed = options.collapsed === true;
-                    const active = this.currentViewType === 'dept' && this.currentDept === node.name;
-                    const safeName = escapeHTML(node.name);
-                    const deptAttr = node.isBizDept ? ` data-org-dept="${safeName}"` : '';
-                    return `
-                        <button class="nav-org-row ${active ? 'active' : ''}" type="button" data-org-name="${safeName}"${deptAttr}>
-                            <span class="nav-caret" data-org-toggle="${safeName}">${collapsed ? '›' : '⌄'}</span>
-                            <span class="nav-org-icon">▦</span>
-                            <span class="nav-name">${safeName}</span>
-                        </button>
-                    `;
-                };
-                const renderNode = (node, depth = 0) => {
-                    const children = Array.isArray(node.children) ? node.children : [];
-                    const collapsed = this._navCollapsed[node.name] === true;
-                    const safeName = escapeHTML(node.name);
-                    if (children.length) {
-                        return `
-                            <div class="nav-org-group nav-depth-${Math.min(depth, maxDepth)}" style="--nav-depth:${Math.min(depth, maxDepth)}">
-                                ${renderOrgHeader(node, depth, { collapsed })}
-                                <div class="nav-children" ${collapsed ? 'hidden' : ''}>
-                                    ${children.map(child => renderNode(child, depth + 1)).join('')}
-                                </div>
-                            </div>
-                        `;
+                const library = document.body.dataset.boardView === 'files';
+                nav.dataset.library = String(library);
+                this._navCollapsed ||= new Set();
+                let search = document.getElementById('deptDirectorySearch');
+                if (!search) {
+                    search = document.createElement('input');
+                    search.id = 'deptDirectorySearch';
+                    search.className = 'form-input';
+                    search.type = 'search';
+                    search.placeholder = '搜索部门名称';
+                    search.setAttribute('aria-label', '搜索部门名称');
+                    search.oninput = () => { this._navSearchCollapsed = new Set(); this.renderNav(); };
+                    nav.before(search);
+                }
+                const term = search.value.trim().toLocaleLowerCase();
+                const collapsed = term ? (this._navSearchCollapsed ||= new Set()) : this._navCollapsed;
+                const icon = id => `<svg class="board-icon nav-folder-icon" aria-hidden="true"><use href="#bi-${id}"/></svg>`;
+                this._navBranches = new Map();
+                const renderNode = (node, parentMatches = false) => {
+                    const name = escapeHTML(node.name);
+                    const matches = parentMatches || !term || node.name.toLocaleLowerCase().includes(term);
+                    const children = node.children.map(child => renderNode(child,matches)).join('');
+                    if (!matches && !children) return '';
+                    const copy = `<span class="nav-item-label">${icon(node.isBizDept ? 'building' : 'organization')}<span class="nav-name" title="${name}">${name}</span></span>`;
+                    if (!node.children.length && node.isBizDept) return `<button type="button" class="nav-item nav-tree-item" data-dept="${name}">${copy}</button>`;
+                    this._navBranches.set(node.name,node);
+                    const toggle = `data-org-toggle="${name}" aria-expanded="${!collapsed.has(node.name)}"`;
+                    const caret = '<span class="nav-caret" aria-hidden="true"></span>';
+                    let row;
+                    if (node.children.length && !library && !node.isBizDept) {
+                        row = `<button type="button" class="nav-org-row" ${toggle}>${caret}${copy}</button>`;
+                    } else {
+                        const expand = node.children.length ? `<button type="button" class="nav-branch-toggle" ${toggle} aria-label="展开或收起 ${name}">${caret}</button>` : '';
+                        const open = (library || node.isBizDept) ? `<button type="button" class="nav-org-row" data-org-name="${name}" ${node.isBizDept ? `data-org-dept="${name}"` : ''}>${copy}</button>` : `<span class="nav-org-row">${copy}</span>`;
+                        row = `<div class="nav-branch-row">${expand}${open}</div>`;
                     }
-                    if (node.isBizDept) return renderDeptItem(node, depth);
-                    return `
-                        <div class="nav-org-group nav-depth-${Math.min(depth, maxDepth)}" style="--nav-depth:${Math.min(depth, maxDepth)}">
-                            <button class="nav-org-row nav-org-row-static" type="button">
-                                <span class="nav-caret"></span>
-                                <span class="nav-org-icon">▦</span>
-                                <span class="nav-name">${safeName}</span>
-                            </button>
-                        </div>
-                    `;
+                    return `<div class="nav-org-group">${row}${node.children.length ? `<div class="nav-children" ${collapsed.has(node.name) ? 'hidden' : ''}>${children}</div>` : ''}</div>`;
                 };
-                nav.innerHTML = hasTree ? roots.map(root => renderNode(root, 0)).join('') : this.data.depts.map((d) => renderDeptItem({ name: d, isBizDept: true }, 0)).join('');
+                const tree = this.buildOrgTree().map(node=>renderNode(node)).join('');
+                const all = library ? `<button type="button" class="nav-item nav-tree-item" data-all-depts>${icon('organization')}<span class="nav-name">全部部门</span></button>` : '';
+                nav.innerHTML = all + (tree || `<div class="structure-empty" role="status">${term ? '未找到匹配部门' : '暂无可查看的部门'}</div>`);
+                this.updateDirectorySelection(document.body.dataset.boardView, this.currentDept);
             } catch(e) { console.error("Nav render error:", e); }
         },
 
-        _toggleNavNode(name) {
-            this._navCollapsed = this._navCollapsed || {};
-            this._navCollapsed[name] = this._navCollapsed[name] !== true;
-            this.renderNav();
+        updateDirectorySelection(view, department) {
+            const filtering = view === 'files';
+            const chosen = filtering ? (this._libraryDepartment || '') : view === 'dept' ? department : null;
+            for (const row of document.querySelectorAll('#deptNav [data-dept], #deptNav [data-org-name], #deptNav [data-all-depts]')) {
+                const selected = (row.dataset.dept ?? row.dataset.orgName ?? '') === chosen;
+                row.classList.toggle('active', selected);
+                if (selected) row.setAttribute('aria-current','true'); else row.removeAttribute('aria-current');
+            }
+        },
+
+        _toggleNavNode(button) {
+            const children = button.closest('.nav-org-group')?.querySelector(':scope > .nav-children');
+            if (!children) return;
+            const collapsed = document.getElementById('deptDirectorySearch').value.trim() ? this._navSearchCollapsed : this._navCollapsed;
+            children.hidden = !children.hidden;
+            button.setAttribute('aria-expanded',String(!children.hidden));
+            if (children.hidden) collapsed.add(button.dataset.orgToggle); else collapsed.delete(button.dataset.orgToggle);
         },
 
         _setupNavDelegation() {
             const nav = document.getElementById('deptNav');
             if (!nav || nav._delegated) return;
             nav._delegated = true;
-            nav.addEventListener('click', (e) => {
-                // 拖拽手柄不响应点击
-                if (e.target.classList.contains('drag-handle')) return;
-
-                const orgToggle = e.target.closest('.nav-caret[data-org-toggle]');
-                if (orgToggle) {
-                    e.stopPropagation();
-                    this._toggleNavNode(orgToggle.getAttribute('data-org-toggle'));
+            nav.addEventListener('click', event => {
+                const button = event.target.closest('button');
+                if (!button) return;
+                if (button.hasAttribute('data-org-toggle')) { this._toggleNavNode(button); return; }
+                const name = button.dataset.dept ?? button.dataset.orgName ?? '';
+                if (this.currentViewType === 'files' && nav.dataset.library === 'true') {
+                    const departments = [];
+                    const collect = node => {
+                        if (node.isBizDept) departments.push(node.name);
+                        node.children.forEach(collect);
+                    };
+                    const branch = this._navBranches.get(name);
+                    if (branch) collect(branch); else if (name) departments.push(name);
+                    this.setLibraryDepartment(name, departments);
+                    this.updateDirectorySelection('files');
+                } else if (name) {
+                    this.selectDept(name);
+                }
+            });
+            nav.addEventListener('keydown', event => {
+                const button = event.target.closest('button');
+                if (!button || !['ArrowDown','ArrowUp','Home','End','ArrowLeft','ArrowRight'].includes(event.key)) return;
+                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                    const group = button.closest('.nav-org-group');
+                    const parentToggle = button.closest('.nav-children')?.parentElement.querySelector('[data-org-toggle]');
+                    const toggle = button.hasAttribute('data-org-toggle') ? button : button.closest('.nav-branch-row')?.querySelector('[data-org-toggle]');
+                    if (toggle && (event.key === 'ArrowRight') === (toggle.getAttribute('aria-expanded') === 'false')) this._toggleNavNode(toggle);
+                    else if (event.key === 'ArrowLeft') parentToggle?.focus();
+                    else if (toggle) group.querySelector(':scope > .nav-children button')?.focus();
+                    event.preventDefault();
                     return;
                 }
-
-                const orgRow = e.target.closest('.nav-org-row');
-                if (orgRow && orgRow.dataset.orgDept) {
-                    this.selectDept(orgRow.dataset.orgDept);
-                    return;
-                }
-
-                // 操作按钮（重命名/删除）
-                const actionEl = e.target.closest('[data-action]');
-                if (actionEl) {
-                    e.stopPropagation();
-                    const navItem = actionEl.closest('.nav-item');
-                    if (!navItem) return;
-                    const idx = parseInt(navItem.dataset.idx);
-                    if (actionEl.dataset.action === 'rename') this.renameDept(idx);
-                    else if (actionEl.dataset.action === 'delete') this.deleteDept(idx);
-                    return;
-                }
-                
-                // 点击行项目 → 跳转部门
-                const navItem = e.target.closest('.nav-item');
-                if (navItem && navItem.dataset.dept) {
-                    this.selectDept(navItem.dataset.dept);
-                }
+                const rows = [...nav.querySelectorAll('button')].filter(row => row.offsetWidth);
+                const index = rows.indexOf(button);
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length-1 : index + (event.key === 'ArrowUp' ? -1 : 1);
+                rows[Math.max(0,Math.min(rows.length-1,next))]?.focus();
+                event.preventDefault();
             });
         },
 
-        _selecting: false,
-        selectDept(name) {
-            // 防重入：如果正在渲染中，忽略重复点击
-            if (this._selecting) return;
-            this._selecting = true;
+        selectDept(name, state) {
+            this._structureState = state || {};
+            this._deptModuleId = state?.selected;
+
+            const requested = Symbol();
+            this._deptRequest = requested;
+            const renderIfCurrent = () => {
+                if (this._deptRequest === requested && this.currentViewType === 'dept' && this.currentDept === name) this.renderDeptView();
+            };
             try {
+                window.boardLocation.enter('dept', name);
                 this.currentViewType = 'dept';
                 this.currentDept = name;
                 this._groupDeptFilter = null;
                 
-                // 立即更新导航高亮（不重建 DOM，只切换 class）
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => {
-                    const nodeName = el.dataset.dept || el.dataset.orgDept || '';
-                    el.classList.toggle('active', nodeName === name && this.isBusinessDept(name));
-                });
-                
                 document.getElementById('btnOverview').classList.remove('active'); 
-                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.remove('active'); document.getElementById('btnAuditOverview')?.classList.remove('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active'); 
-                document.getElementById('headerAddBtn').style.display = 'block';
+                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.add('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active'); 
                 
-                document.getElementById('viewTitle').innerHTML = `
-                    <span>${escapeHTML(name)} 业务架构</span>
-                    <button class="btn btn-outline btn-small" onclick="app.showMindMap()" style="margin-left: 15px; border-radius: 20px; font-weight:bold; color:var(--primary); border-color:var(--primary); background:var(--primary-light);">
-                        🧭 架构组织全景图
-                    </button>
-                `;
+                document.getElementById('viewTitle').textContent = name;
 
                 const ensureDeptLoaded = window.__specialEnsureDeptLoaded;
                 const isDeptLoaded = window.__specialIsDeptLoaded;
@@ -708,85 +790,79 @@
                     const container = document.getElementById('mainContent');
                     if (container) {
                         container.innerHTML = `
-                            <div style="padding:70px 20px;text-align:center;color:#64748b;">
-                                <div style="font-size:26px;margin-bottom:12px;">⏳</div>
-                                <div style="font-weight:800;color:#0f172a;margin-bottom:6px;">正在加载 ${escapeHTML(name)} 数据</div>
-                                <div style="font-size:13px;">只加载当前部门，减少进入文件专项的等待时间。</div>
-                            </div>
+                            <div class="structure-empty" role="status">正在加载 ${escapeHTML(name)} 数据…</div>
                         `;
                     }
-                    ensureDeptLoaded(name)
+                    return ensureDeptLoaded(name)
                         .catch((err) => {
                             console.error(err);
                             showToast(err?.message || '部门数据加载失败', 'error');
                         })
-                        .finally(() => {
-                            this.renderDeptView();
-                            this._selecting = false;
-                        });
-                    return;
+                        .finally(renderIfCurrent);
                 }
                 
-                // 异步渲染部门内容，释放主线程让后续点击能响应
-                requestAnimationFrame(() => {
-                    this.renderDeptView();
-                    this._selecting = false;
-                });
+                // Once loaded, switch the department and its selectable records together.
+                renderIfCurrent();
+                return Promise.resolve();
             } catch (e) { 
                 console.error(e); 
-                this._selecting = false; 
             }
         },
         showOverview() {
             try {
+                window.boardLocation.enter('overview');
                 this.currentViewType = 'overview';
                 this.currentDept = null;
                 // 只更新高亮，不重建 DOM
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => el.classList.remove('active'));
                 document.getElementById('btnOverview').classList.add('active'); 
-                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.remove('active'); document.getElementById('btnAuditOverview')?.classList.remove('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active'); 
-                document.getElementById('headerAddBtn').style.display = 'none';
+                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.remove('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active'); 
                 document.getElementById('viewTitle').innerText = "总览报告";
                 this.renderOverview();
             } catch (e) { console.error(e); }
         },
 
         showPlanView() {
+            this._planPane = 'list';
             try {
+                window.boardLocation.enter('plan');
                 this.currentViewType = 'plan';
                 this.currentDept = null;
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => el.classList.remove('active'));
-                ['btnOverview', 'btnPlan', 'btnOrgChart', 'btnAuditOverview', 'btnPlanDashboard'].forEach(id => {
+                ['btnOverview', 'btnPlan', 'btnOrgChart', 'btnPlanDashboard'].forEach(id => {
                     const el = document.getElementById(id);
                     if (el) el.classList.toggle('active', id === 'btnPlan');
                 });
-                document.getElementById('headerAddBtn').style.display = 'none';
                 
-                document.getElementById('viewTitle').innerHTML = `
-                    <span>月度执行计划</span>
-                    <button class="btn btn-primary btn-small" onclick="app.openModal('addPlan')" style="margin-left: 15px;">+ 新建计划</button>
-                `;
+                document.getElementById('viewTitle').textContent = '月度执行计划';
                 this.renderPlanView();
+                document.getElementById('mainContent').scrollTop = 0;
             } catch(e) { console.error(e); }
         },
-
-        filterPlanMonth(val) { this.currentPlanMonth = val; this.renderPlanView(); },
-        filterPlanDept(val) { this.currentPlanDept = val || ''; this.renderPlanView(); },
-        filterPlanStatus(val) { this.currentPlanStatus = val || ''; this.renderPlanView(); },
-        filterPlanPriority(val) { this.currentPlanPriority = val || ''; this.renderPlanView(); },
 
         // ==========================================
         // 组织架构全景图
         // ==========================================
-        showOrgChartView() {
+        openOrganization() {
+            if (this.isSpecialAdmin()) this.showOrgChartView();
+            else {
+                const dept = this.data.depts.includes(this.currentDept) ? this.currentDept : this.data.depts[0];
+                if (dept) this.selectDept(dept);
+            }
+            window.boardLocation.showOrgDirectory();
+        },
+
+        showOrgChartView(state) {
+            this._structureState = state || {};
+            this._inspectedOrg = state?.selected;
+            this._orgClosed = new Set(state?.closed || []);
+            this._orgMode = state?.orgMode || 'graph';
+
             try {
+                window.boardLocation.enter('orgchart');
                 this.currentViewType = 'orgchart';
                 this.currentDept = null;
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => el.classList.remove('active'));
                 document.getElementById('btnOverview').classList.remove('active');
-                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.remove('active'); document.getElementById('btnAuditOverview')?.classList.remove('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active');
+                document.getElementById('btnPlan').classList.remove('active'); document.getElementById('btnOrgChart').classList.remove('active'); document.getElementById('btnPlanDashboard')?.classList.remove('active');
                 document.getElementById('btnOrgChart').classList.add('active');
-                document.getElementById('headerAddBtn').style.display = 'none';
                 document.getElementById('viewTitle').innerText = '组织架构全景';
                 this.renderOrgChartView();
             } catch(e) { console.error(e); }
@@ -864,31 +940,31 @@
             const modal = document.getElementById('appModal');
             const title = document.getElementById('modalTitle');
             const body = document.getElementById('modalFormContainer');
-            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal', 'audit-modal');
+            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal');
             title.innerText = '新增组织单元';
             body.innerHTML = `
                 <div class="form-group">
-                    <label class="form-label">组织单元名称</label>
+                    <label class="form-label" for="inpNewOrgName">组织单元名称</label>
                     <input type="text" id="inpNewOrgName" class="form-input" placeholder="例如：行政部">
                 </div>
-                <div class="form-group" style="margin-top:10px;">
-                    <label class="form-label">节点类型</label>
+                <div class="form-group">
+                    <label class="form-label" for="inpNewOrgKind">节点类型</label>
                     <select id="inpNewOrgKind" class="form-select">
-                        <option value="dept" selected>部门（可挂文件，可点击）</option>
-                        <option value="org">组织分组（只展开层级）</option>
+                        <option value="dept" selected>业务部门（可管理文件）</option>
+                        <option value="org">组织单元（用于分组）</option>
                     </select>
                 </div>
-                <div class="form-group" style="margin-top:10px;">
-                    <label class="form-label">组织层级</label>
-                    <select id="inpNewOrgLevel" class="form-select" onchange="document.getElementById('newOrgParentRow').style.display=this.value==='1'?'none':'block'">
+                <div class="form-group">
+                    <label class="form-label" for="inpNewOrgLevel">组织层级</label>
+                    <select id="inpNewOrgLevel" class="form-select" onchange="document.getElementById('newOrgParentRow').hidden=this.value==='1'">
                         <option value="1">一级（最高层）</option>
                         <option value="2" selected>二级</option>
                         <option value="3">三级</option>
                         <option value="4">四级</option>
                     </select>
                 </div>
-                <div class="form-group" id="newOrgParentRow" style="margin-top:10px;">
-                    <label class="form-label">上级部门</label>
+                <div class="form-group" id="newOrgParentRow">
+                    <label class="form-label" for="inpNewOrgParent">上级部门</label>
                     <input type="text" id="inpNewOrgParent" class="form-input" list="${dlId}" placeholder="输入或选择上级部门名称">
                     <datalist id="${dlId}">${allNames.map(d => `<option value="${escapeHTML(d)}">`).join('')}</datalist>
                 </div>
@@ -904,7 +980,7 @@
                 const parent = level === 1 ? '' : document.getElementById('inpNewOrgParent').value.trim();
                 const isDept = kind === 'dept';
                 if (!n) { showToast('请输入组织单元名称', 'error'); return; }
-                if (this.data.deptOrg[n] || this.data.depts.includes(n)) { showToast('该名称已存在', 'error'); return; }
+                if (this.data.deptOrg[n] || this.data.depts.includes(n) || window.boardOrgNames.displayName(n) !== n) { showToast('该名称已存在', 'error'); return; }
                 this.data.deptOrg[n] = { level, parent, businessEnabled: isDept, businessLocked: !isDept };
                 if (isDept && !this.data.depts.includes(n)) this.data.depts.push(n);
                 if (parent && !this.data.depts.includes(parent) && !this.data.deptOrg[parent]) {
@@ -920,17 +996,24 @@
             setTimeout(() => document.getElementById('inpNewOrgName')?.focus(), 30);
         },
 
-        async removeOrgUnit(name) {
-            // 只能删除纯组织单元（不在 sidebar depts 里的）
-            if (this.data.depts.includes(name)) { showToast('业务部门请在侧边栏删除', 'error'); return; }
-            customConfirm(`确定删除组织单元 [${name}] 吗？其下级将变为顶级。`, async () => {
-                delete this.data.deptOrg[name];
-                // 将引用该 parent 的子部门清空 parent
-                Object.keys(this.data.deptOrg).forEach(k => {
-                    if (this.data.deptOrg[k].parent === name) this.data.deptOrg[k].parent = '';
-                });
-                await this.save();
-                this.renderOrgChartView();
+        removeOrgUnit(name) {
+            if (!name || !this.isSpecialAdmin()) return;
+            const title = this.isBusinessDept(name) ? '删除部门' : '删除组织单元';
+            customConfirm(title, `确定删除「${name}」？直属下级、关联账号及部门内容须先转移。`, async () => {
+                try {
+                    await this.commitOrgNode('delete', name);
+                    showToast('组织节点已删除');
+                } catch (error) {
+                    const detail = document.querySelector('#orgNodeDetails .structure-detail');
+                    if (!detail) { showToast(error.message, 'error'); return; }
+                    let alert = detail.querySelector('[role="alert"]');
+                    if (!alert) {
+                        alert = document.createElement('p');
+                        alert.setAttribute('role', 'alert');
+                        detail.append(alert);
+                    }
+                    alert.textContent = error.message;
+                }
             });
         },
 
@@ -942,31 +1025,31 @@
             const title = document.getElementById('modalTitle');
             const body = document.getElementById('modalFormContainer');
             document.getElementById('modalFooter').innerHTML = `
-                ${!isSidebarDept ? `<button class="btn btn-outline" style="color:#ef4444;border-color:#ef4444;margin-right:auto;" onclick="document.getElementById('appModal').close();app.removeOrgUnit('${escapeJSStr(deptName)}')">删除此单元</button>` : ''}
+                ${!isSidebarDept ? `<button class="btn btn-outline" data-name="${escapeHTML(deptName)}" onclick="document.getElementById('appModal').close();app.removeOrgUnit(this.dataset.name)">删除此单元</button>` : ''}
                 <button class="btn btn-outline" onclick="document.getElementById('appModal').close()">取消</button>
                 <button class="btn btn-primary" id="modalSubmitBtn">保存</button>
             `;
-            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal', 'audit-modal');
-            title.innerText = `设置层级 — ${deptName}`;
+            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal');
+            title.innerText = `调整组织关系 · ${deptName}`;
             const dlId = 'dl_' + Date.now();
             const currentKind = this.isBusinessDept(deptName) ? 'dept' : 'org';
             body.innerHTML = `
-                <div class="form-group"><label class="form-label">节点类型</label>
+                <div class="form-group"><label class="form-label" for="inpDeptKind">节点类型</label>
                     <select id="inpDeptKind" class="form-select">
-                        <option value="dept" ${currentKind === 'dept' ? 'selected' : ''}>部门（可挂文件，可点击）</option>
-                        <option value="org" ${currentKind === 'org' ? 'selected' : ''}>组织分组（只展开层级）</option>
+                        <option value="dept" ${currentKind === 'dept' ? 'selected' : ''}>业务部门（可管理文件）</option>
+                        <option value="org" ${currentKind === 'org' ? 'selected' : ''}>组织单元（用于分组）</option>
                     </select>
                 </div>
-                <div class="form-group"><label class="form-label">组织层级</label>
-                    <select id="inpDeptLevel" class="form-select" onchange="document.getElementById('parentRow').style.display=this.value==='1'?'none':'block'">
+                <div class="form-group"><label class="form-label" for="inpDeptLevel">组织层级</label>
+                    <select id="inpDeptLevel" class="form-select" onchange="document.getElementById('parentRow').hidden=this.value==='1'">
                         <option value="1" ${org.level===1?'selected':''}>一级（最高层）</option>
                         <option value="2" ${org.level===2?'selected':''}>二级</option>
                         <option value="3" ${org.level===3?'selected':''}>三级</option>
                         <option value="4" ${org.level===4?'selected':''}>四级</option>
                     </select>
                 </div>
-                <div class="form-group" id="parentRow" style="margin-top:10px;display:${org.level===1?'none':'block'}">
-                    <label class="form-label">上级部门（可选择或输入新名称）</label>
+                <div class="form-group" id="parentRow" ${org.level===1?'hidden':''}>
+                    <label class="form-label" for="inpDeptParent">上级部门</label>
                     <input type="text" id="inpDeptParent" class="form-input" list="${dlId}" value="${escapeHTML(org.parent)}" placeholder="输入或选择上级部门名称">
                     <datalist id="${dlId}">${allNames.map(d => `<option value="${escapeHTML(d)}">`).join('')}</datalist>
                 </div>
@@ -1029,134 +1112,192 @@
             return roots;
         },
 
-        renderOrgChartView() {
-            try {
-                const container = document.getElementById('mainContent');
-                const roots = this.buildOrgTree();
-                const lvlNames = ['','一级','二级','三级','四级'];
-                const allNames = this.getAllOrgNames().sort((a,b) => {
-                    const la = (this.getDeptOrg(a).level||1), lb = (this.getDeptOrg(b).level||1);
-                    return la - lb || a.localeCompare(b, 'zh-Hans-CN');
-                });
-                const bizCount = allNames.filter(d => this.isBusinessDept(d)).length;
-                const orgOnlyCount = allNames.filter(d => !this.isBusinessDept(d)).length;
+        captureStructureState() {
+            const workspace = document.querySelector('.structure-workspace');
+            if (!workspace) return;
+            const state = { ...this._structureState, pane:workspace.dataset.pane };
+            state.selected = this.currentViewType === 'orgchart' ? this._inspectedOrg : this._deptModuleId;
+            if (this.currentViewType === 'orgchart') {
+                state.closed = [...(this._orgClosed || [])];
+                state.orgMode = this._orgMode;
+                if (this._orgMode === 'graph') Object.assign(state, this._orgMap?.snapshot());
+            }
+            const primary = workspace.querySelector('.structure-master');
+            if (primary.offsetWidth) {
+                state.listScroll = primary.querySelector('.structure-list-scroll').scrollTop;
+                state.pageScroll = document.getElementById('mainContent').scrollTop;
+            }
+            return state;
+        },
 
-                const renderNode = (node) => {
-                    const lv = node.level || 1;
-                    const hasKids = node.children && node.children.length > 0;
-                    const nodeId = `orgn-${Date.now()}-${Math.random().toString(36).substr(2,4)}`;
-                    let archHtml = '';
-                    if (this.isBusinessDept(node.name)) {
-                        const modules = (this.data.arch || []).filter(m => m.dept === node.name);
-                        if (modules.length > 0) {
-                            const modItems = modules.map(m => {
-                                const subCount = Array.isArray(m.subs) ? m.subs.length : 0;
-                                return `<li><div class="oc-node oc-process" data-level="4" onclick="event.stopPropagation();app.navigateToProcess('${m.id}',null);">
-                                    <span class="oc-title">${escapeHTML(m.l1)}</span>
-                                    <span class="oc-process-count">${subCount} 流程</span>
-                                </div></li>`;
-                            }).join('');
-                            archHtml = `<ul class="vertical-stack">${modItems}</ul>`;
-                        }
-                    }
+        showStructureDetail(panel, reveal) {
+            if (!reveal) return;
+            this._structureState = this.captureStructureState();
+            this._structureState.pane = 'detail';
+            panel.closest('.structure-workspace').dataset.pane = 'detail';
+            if ((window.PlatformViewport?.maxWidth(760) ?? window.matchMedia('(max-width: 760px)')).matches) {
+                panel.scrollIntoView({block:'start'});
+                panel.querySelector('.structure-list-back').focus({preventScroll:true});
+            }
+        },
 
-                    let childrenHtml = '';
-                    if (hasKids || archHtml) {
-                        const kidItems = hasKids ? node.children.map(c => `<li>${renderNode(c)}</li>`).join('') : '';
-                        if (hasKids && archHtml) {
-                            childrenHtml = `<ul id="${nodeId}-kids">${kidItems}</ul>${archHtml}`;
-                        } else if (hasKids) {
-                            childrenHtml = `<ul id="${nodeId}-kids">${kidItems}</ul>`;
-                        } else {
-                            childrenHtml = archHtml;
-                        }
-                    }
-
-                    const toggleBtn = hasKids ? `<button class="oc-toggle" type="button" onclick="event.stopPropagation();var ul=document.getElementById('${nodeId}-kids');if(ul){ul.style.display=ul.style.display==='none'?'':'none';this.textContent=ul.style.display==='none'?'›':'⌄';}">⌄</button>` : '';
-                    const typeLabel = this.isBusinessDept(node.name) ? '部门' : '组织';
-
-                    return `<div class="oc-node" data-level="${Math.min(Math.max(lv, 1), 4)}" onclick="app.setDeptLevel('${escapeJSStr(node.name)}')">
-                        <span class="oc-type">${typeLabel}</span>
-                        <span class="oc-title">${escapeHTML(node.name)}</span>
-                        <span class="oc-level">${lvlNames[lv] || '未分级'}</span>
-                        ${toggleBtn}
-                    </div>${childrenHtml}`;
-                };
-
-                let treeHtml = '';
-                if (roots.length === 0) {
-                    treeHtml = '<div class="org-empty">请点击「新增组织单元」开始构建组织架构。</div>';
-                } else {
-                    const rootChildren = roots.map(r => `<li>${renderNode(r)}</li>`).join('');
-                    treeHtml = `<div class="org-chart">
-                        <ul><li>
-                            <div class="oc-node oc-root">公司组织架构</div>
-                            <ul>${rootChildren}</ul>
-                        </li></ul>
-                    </div>`;
+        returnToStructureList(button) {
+            const workspace = button.closest('.structure-workspace');
+            workspace.dataset.pane = 'list';
+            this._structureState.pane = 'list';
+            const graph = workspace.dataset.orgMode === 'graph';
+            const list = workspace.querySelector(graph ? '#orgGraphViewport' : '.structure-list-scroll');
+            const merged = this._structureState.recordKey && list.querySelector(`[data-process-key="${CSS.escape(this._structureState.recordKey)}"] .dept-file-name`);
+            const selected = list.querySelector('[aria-pressed=true]') || merged || workspace.querySelector('#deptFileScope');
+            if (selected) {
+                for (let group = selected.closest('ul[hidden]'); group; group = selected.closest('ul[hidden]')) {
+                    this.toggleOrgBranch(group.parentElement.querySelector('.structure-branch'));
                 }
+                selected.focus({preventScroll:true});
+            }
+            if (graph) list.scrollTo(this._structureState.graphX || 0, this._structureState.graphY || 0);
+            else list.scrollTop = this._structureState.listScroll || 0;
+            document.getElementById('mainContent').scrollTop = this._structureState.pageScroll || 0;
+            if (selected && this._structureState.listScroll == null) selected.scrollIntoView({block:'nearest'});
+        },
 
-                const dlId = 'orgDL_' + Date.now();
-                const datalistHtml = `<datalist id="${dlId}">${allNames.map(d => `<option value="${escapeHTML(d)}">`).join('')}</datalist>`;
-                const tableRows = allNames.map(d => {
-                    const org = this.getDeptOrg(d);
-                    const isBiz = this.isBusinessDept(d);
-                    const lvOpts = [1,2,3,4].map(v => `<option value="${v}" ${(org.level||1)===v?'selected':''}>${lvlNames[v]}</option>`).join('');
-                    return `<div class="org-settings-row">
-                        <div class="org-settings-name">
-                            <strong>${escapeHTML(d)}</strong>
-                            <span>${isBiz ? '业务部门' : '组织单元'}</span>
-                        </div>
-                        <select class="form-select" onchange="app.quickSetOrg('${escapeJSStr(d)}','level',parseInt(this.value,10))">${lvOpts}</select>
-                        <select class="form-select" onchange="app.quickSetOrg('${escapeJSStr(d)}','kind',this.value)">
-                            <option value="dept" ${isBiz ? 'selected' : ''}>部门</option>
-                            <option value="org" ${!isBiz ? 'selected' : ''}>组织</option>
-                        </select>
-                        <input type="text" class="form-input" list="${dlId}" value="${escapeHTML(org.parent)}" placeholder="上级部门" onchange="app.quickSetOrg('${escapeJSStr(d)}','parent',this.value.trim())">
-                    </div>`;
-                }).join('');
+        contextActions(label, items, extraClass = '') {
+            this._actionMenuId = (this._actionMenuId || 0) + 1;
+            const id = 'board-tools-' + this._actionMenuId;
+            return `<span class="board-context ${extraClass}">
+                <button type="button" class="board-context-trigger board-gear" popovertarget="${id}" aria-controls="${id}" aria-expanded="false" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg class="board-icon" aria-hidden="true"><use href="#bi-settings"/></svg></button>
+                <span class="board-context-pop" id="${id}" role="group" aria-label="${escapeHTML(label)}" popover="auto">${items}</span>
+            </span>`;
+        },
 
-                this._orgChartScale = this._orgChartScale || 1;
-
-                container.innerHTML = `
-                    ${datalistHtml}
-                    <div class="org-workspace">
-                        <section class="org-hero">
-                            <div>
-                                <h3 class="org-hero-title">组织架构全景</h3>
-                                <p class="org-hero-sub">${bizCount} 个业务部门，${orgOnlyCount} 个组织单元。点击节点可调整层级，所有变更保存到服务器后刷新仍保留。</p>
-                            </div>
-                            <div class="org-hero-actions">
-                                <button class="btn btn-primary btn-small" onclick="app.addOrgUnit()">新增组织单元</button>
-                                <button class="btn btn-outline btn-small" onclick="app.openDeptTransferModal()">内容转移</button>
-                                <button class="btn btn-outline btn-small" onclick="app.openOrgSettingsModal()">快捷设置</button>
-                                <button class="btn btn-outline btn-small" onclick="app.save({ manual: true })">保存到服务器</button>
-                            </div>
-                        </section>
-                        <section class="org-layout">
-                            <div class="org-canvas-shell">
-                                <div class="org-canvas-toolbar">
-                                    <span>画布可拖拽滚动，缩放仅影响当前视图。</span>
-                                    <div class="org-zoom-actions">
-                                        <button class="btn btn-outline btn-small" onclick="app._orgChartScale=Math.min(3,app._orgChartScale+0.15);document.getElementById('orgTreeInner').style.transform='scale('+app._orgChartScale+')'">放大</button>
-                                        <button class="btn btn-outline btn-small" onclick="app._orgChartScale=Math.max(0.3,app._orgChartScale-0.15);document.getElementById('orgTreeInner').style.transform='scale('+app._orgChartScale+')'">缩小</button>
-                                        <button class="btn btn-outline btn-small" onclick="app._orgChartScale=1;document.getElementById('orgTreeInner').style.transform='scale(1)'">还原</button>
-                                    </div>
-                                </div>
-                                <div class="org-canvas" onmousedown="if(event.target.closest('.oc-node,.btn,.form-input,.form-select'))return;this._drag=true;this._sx=event.pageX;this._sy=event.pageY;this._sl=this.scrollLeft;this._st=this.scrollTop" onmousemove="if(this._drag){this.scrollLeft=this._sl-(event.pageX-this._sx);this.scrollTop=this._st-(event.pageY-this._sy)}" onmouseup="this._drag=false" onmouseleave="this._drag=false">
-                                    <div id="orgTreeInner" class="org-tree-inner">
-                                        ${treeHtml}
-                                    </div>
-                                </div>
-                            </div>
-                        </section>
+        renderOrgChartView() {
+            const roots = this.buildOrgTree();
+            const allNames = this.getAllOrgNames();
+            const departmentCount = allNames.filter(name => this.isBusinessDept(name)).length;
+            const admin = this.isSpecialAdmin();
+            const renderNode = node => {
+                const name = escapeHTML(node.name);
+                const children = node.children || [];
+                const closed = this._orgClosed?.has(node.name);
+                return `<li>
+                    <div class="structure-node-row">
+                        ${children.length ? `<button class="structure-branch" aria-label="${closed ? '展开' : '折叠'} ${name}" aria-expanded="${!closed}" onclick="app.toggleOrgBranch(this)">${closed ? '›' : '⌄'}</button>` : '<span class="structure-leaf"></span>'}
+                        <button class="structure-node" title="${name}" data-org-node="${name}" onclick="app.inspectOrgNode(this.dataset.orgNode,true)">
+                            <span>${name}</span><small>${this.isBusinessDept(node.name) ? '业务部门' : '组织单元'}</small>
+                        </button>
                     </div>
-                `;
-                requestAnimationFrame(() => {
-                    const inner = document.getElementById('orgTreeInner');
-                    if (inner) inner.style.transform = `scale(${this._orgChartScale})`;
-                });
-            } catch(e) { console.error("Org chart render error:", e); }
+                    ${children.length ? `<ul ${closed ? 'hidden' : ''}>${children.map(renderNode).join('')}</ul>` : ''}
+                </li>`;
+            };
+            this._orgMap?.dispose();
+            const icon = id => `<svg class="board-icon" aria-hidden="true"><use href="#bi-${id}"/></svg>`;
+            const mode = this._orgMode || 'graph';
+            document.getElementById('mainContent').innerHTML = `
+                <section class="structure-workspace org-workspace" data-org-mode="${mode}" data-pane="${mode === 'list' && this._structureState?.pane === 'detail' ? 'detail' : 'list'}">
+                    <div class="org-workbar">
+                        <div class="org-count">${icon('organization')}<span><b>${allNames.length}</b> 个节点</span><span>${departmentCount} 个业务部门</span></div>
+                        ${admin ? this.contextActions('组织操作', `
+                            <button onclick="app.addOrgUnit()">新增组织单元</button>
+                            <button onclick="app.openOrgSettingsModal()">快捷设置</button>
+                            <button onclick="app.openDeptTransferModal()">内容转移</button>
+                            <button onclick="app.save({manual:true})">保存到服务器</button>`) : ''}
+                    </div>
+                    <div class="structure-split org-split${mode === 'list' ? ' board-record-workspace' : ''}">
+                        <section class="structure-panel structure-master org-map-panel${mode === 'list' ? ' board-record-browser' : ''}">
+                            <header><div class="org-mode-switch" role="group" aria-label="组织呈现方式">
+                                <button type="button" data-org-mode="graph" aria-pressed="${mode === 'graph'}" onclick="app.setOrgMode('graph')">${icon('organization')}关系图</button>
+                                <button type="button" data-org-mode="list" aria-pressed="${mode === 'list'}" onclick="app.setOrgMode('list')">${icon('list')}目录</button>
+                            </div>
+                                ${roots.length ? this.contextActions('关系图工具', `
+                                    <output id="orgMapScale" aria-label="当前缩放比例">100%</output>
+                                    <button type="button" data-keep-open aria-label="放大关系图" onclick="app._orgMap.zoom(0.15)">放大</button>
+                                    <button type="button" data-keep-open aria-label="缩小关系图" onclick="app._orgMap.zoom(-0.15)">缩小</button>
+                                    <button type="button" aria-label="还原关系图缩放" onclick="app._orgMap.reset()">还原 100%</button>
+                                    <button type="button" aria-label="适配全图" onclick="app._orgMap.zoom(0)">适配全图</button>`, 'org-map-controls') : ''}
+                                ${this.contextActions('组织目录工具', `<button type="button" data-keep-open aria-label="放大组织树" onclick="app.zoomOrgTree(0.15)">放大</button><button type="button" data-keep-open aria-label="缩小组织树" onclick="app.zoomOrgTree(-0.15)">缩小</button><button type="button" aria-label="还原组织树缩放" onclick="app.zoomOrgTree(0)">还原 <output id="orgZoomLabel"></output></button>`, 'org-list-options')}
+                            </header>
+                            <div class="org-graph-container" ${mode !== 'graph' ? 'hidden':''}>
+                                <div class="org-graph-viewport" id="orgGraphViewport" tabindex="0" role="group" aria-label="组织关系图，选择节点查看详情">
+                                    <div class="org-graph-paper" ${roots.length ? '' : 'hidden'}><div class="org-graph-scene"></div></div>
+                                    ${roots.length ? '' : '<p class="structure-empty">暂无组织关系</p>'}
+                                </div>
+
+                            </div>
+                            <div class="org-list-container" ${mode !== 'list' ? 'hidden':''}>
+                                
+                                <div class="structure-tree-scroll structure-list-scroll">
+                                    <ul class="structure-tree" id="orgTreeInner">${roots.map(renderNode).join('')}</ul>
+                                    ${roots.length ? '' : '<div class="structure-empty">暂无组织单元</div>'}
+                                </div>
+                            </div>
+                        </section>
+                        <section class="structure-panel structure-detail-pane${mode === 'list' ? ' board-record-inspector' : ''}" id="orgNodeDetails" aria-label="节点详情"></section>
+                    </div>
+                </section>`;
+            const viewport = document.getElementById('orgGraphViewport');
+            this._orgMap = window.createOrganizationMap(viewport, roots, this.data.arch || [], name => this.inspectOrgNode(name,true), this._structureState);
+            this.zoomOrgTree(null);
+            if (!roots.length) document.querySelector('.structure-workspace').dataset.pane = 'list';
+            this.inspectOrgNode(allNames.includes(this._inspectedOrg) ? this._inspectedOrg : roots[0]?.name);
+            document.querySelector('.structure-tree-scroll').scrollTop = this._structureState?.listScroll || 0;
+        },
+
+        toggleOrgBranch(button) {
+            const list = button.closest('li').querySelector(':scope > ul');
+            list.hidden = !list.hidden;
+            const name = button.nextElementSibling.dataset.orgNode;
+            if (list.hidden) this._orgClosed.add(name); else this._orgClosed.delete(name);
+            button.setAttribute('aria-expanded', String(!list.hidden));
+            button.setAttribute('aria-label', (list.hidden ? '展开 ' : '折叠 ') + button.nextElementSibling.dataset.orgNode);
+            button.textContent = list.hidden ? '›' : '⌄';
+        },
+
+        setOrgMode(mode) {
+            this._orgMode = mode;
+            const workspace = document.querySelector('.org-workspace');
+            workspace.dataset.orgMode = mode;
+            if (mode === 'graph') workspace.dataset.pane = 'list';
+            workspace.querySelector('.org-split').classList.toggle('board-record-workspace',mode === 'list');
+            workspace.querySelector('.org-map-panel').classList.toggle('board-record-browser',mode === 'list');
+            workspace.querySelector('#orgNodeDetails').classList.toggle('board-record-inspector',mode === 'list');
+            workspace.querySelector('.org-graph-container').hidden = mode !== 'graph';
+            workspace.querySelector('.org-list-container').hidden = mode !== 'list';
+            workspace.querySelectorAll('button[data-org-mode]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.orgMode === mode));
+            });
+            const back = workspace.querySelector('.structure-list-back');
+            if (back) back.textContent = mode === 'graph' ? '‹ 返回关系图' : '‹ 返回组织列表';
+        },
+
+        zoomOrgTree(delta) {
+            const current = this._orgChartScale || 1;
+            const scale = delta === null ? current : delta === 0 ? 1 : Math.min(3, Math.max(0.3, current + delta));
+            this._orgChartScale = scale;
+            document.getElementById('orgTreeInner').style.zoom = scale;
+            document.getElementById('orgZoomLabel').textContent = Math.round(scale * 100) + '%';
+        },
+
+        inspectOrgNode(name, reveal = false) {
+            this._inspectedOrg = name;
+            this._orgMap?.select(name);
+            const detail = document.getElementById('orgNodeDetails');
+            const buttons = document.querySelectorAll('[data-org-node]');
+            buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.orgNode === name)));
+            if (!name) { detail.innerHTML = '<header><h3>节点详情</h3></header><div class="structure-empty">暂无可查看的节点</div>'; return; }
+            const org = this.getDeptOrg(name);
+            const biz = this.isBusinessDept(name);
+            const safeName = escapeHTML(name);
+            const modules = this.data.arch.filter(m => m.dept === name);
+            const children = this.getAllOrgNames().filter(n => this.getDeptOrg(n).parent === name);
+            const linked = (item, attribute, method, count) => `<button class="structure-link-row" title="${escapeHTML(count.label)}" ${attribute}="${escapeHTML(item)}" onclick="${method}"><span>${escapeHTML(count.label)}</span><small>${escapeHTML(count.detail)} ›</small></button>`;
+            detail.innerHTML = `<button class="structure-list-back" onclick="app.returnToStructureList(this)">‹ ${this._orgMode === 'graph' ? '返回关系图' : '返回组织列表'}</button><header><h3 class="structure-node-title"><strong title="${safeName}">${safeName}</strong><span>${biz ? '业务部门' : '组织单元'}</span></h3>${this.isSpecialAdmin() ? this.contextActions('节点操作',`<button data-name="${safeName}" onclick="app.renameOrgNode(this.dataset.name)">修改${biz ? '部门' : '组织'}名称</button><button data-name="${safeName}" onclick="app.setDeptLevel(this.dataset.name)">调整组织关系</button><button data-name="${safeName}" onclick="app.removeOrgUnit(this.dataset.name)">删除${biz ? '部门' : '组织单元'}</button>`) : ''}</header>
+                <div class="structure-detail">
+                    <dl><div><dt>层级</dt><dd>${['一级','二级','三级','四级'][(org.level || 1) - 1] || '未分级'}</dd></div><div><dt>上级</dt><dd title="${escapeHTML(org.parent || '无')}">${escapeHTML(org.parent || '无')}</dd></div></dl>
+                    ${biz ? `<button class="btn btn-primary btn-small" data-name="${safeName}" onclick="app.selectDept(this.dataset.name)">进入部门业务架构</button>` : ''}
+                </div>
+                ${children.length ? `<div class="org-related"><h4>直属组织</h4><div>${children.map(n => linked(n, 'data-name', 'app.inspectOrgNode(this.dataset.name,true)', { label:n, detail:this.isBusinessDept(n) ? '业务部门' : '组织单元' })).join('')}</div></div>` : ''}
+                ${biz ? `<div class="org-related"><h4>业务模块</h4><div>${modules.map(m => linked(m.id, 'data-id', 'app.navigateToProcess(this.dataset.id,null)', { label:m.l1, detail:`${(m.subs || []).length} 个流程` })).join('') || '<div class="structure-empty">暂无业务模块</div>'}</div></div>` : ''}`;
+            if (this._orgMode === 'list') this.showStructureDetail(detail, reveal);
         },
 
         openOrgSettingsModal() {
@@ -1177,24 +1318,23 @@
                 return `<div class="org-settings-row">
                     <div class="org-settings-name">
                         <strong>${escapeHTML(d)}</strong>
-                        <span>${isBiz ? '业务部门' : '组织单元'}</span>
                     </div>
-                    <select class="form-select" onchange="app.quickSetOrg('${escapeJSStr(d)}','level',parseInt(this.value,10))">${lvOpts}</select>
-                    <select class="form-select" onchange="app.quickSetOrg('${escapeJSStr(d)}','kind',this.value)">
+                    <select class="form-select" aria-label="${escapeHTML(d)}层级" data-name="${escapeHTML(d)}" onchange="app.quickSetOrg(this.dataset.name,'level',parseInt(this.value,10))">${lvOpts}</select>
+                    <select class="form-select" aria-label="${escapeHTML(d)}类型" data-name="${escapeHTML(d)}" onchange="app.quickSetOrg(this.dataset.name,'kind',this.value)">
                         <option value="dept" ${isBiz ? 'selected' : ''}>部门</option>
                         <option value="org" ${!isBiz ? 'selected' : ''}>组织</option>
                     </select>
-                    <input type="text" class="form-input" list="${dlId}" value="${escapeHTML(org.parent)}" placeholder="上级部门" onchange="app.quickSetOrg('${escapeJSStr(d)}','parent',this.value.trim())">
+                    <input type="text" class="form-input" aria-label="${escapeHTML(d)}上级" list="${dlId}" value="${escapeHTML(org.parent)}" placeholder="上级部门" data-name="${escapeHTML(d)}" onchange="app.quickSetOrg(this.dataset.name,'parent',this.value.trim())">
                 </div>`;
             }).join('');
             title.innerText = '组织快捷设置';
-            modal.classList.remove('wide-modal', 'guide-modal', 'org-transfer-modal', 'plan-report-wide-modal', 'audit-modal');
+            modal.classList.remove('wide-modal', 'guide-modal', 'org-transfer-modal', 'plan-report-wide-modal');
             modal.classList.add('org-settings-modal');
             modal.style.height = 'auto';
             body.style.display = 'block';
             body.innerHTML = `
                 <datalist id="${dlId}">${allNames.map(d => `<option value="${escapeHTML(d)}">`).join('')}</datalist>
-                <p class="org-modal-hint">直接调整层级和上级部门；输入不存在的上级部门会自动创建为组织单元。修改会立即保存并刷新组织图。</p>
+                <p class="org-modal-hint">修改后自动保存。新上级将创建为组织单元。</p>
                 <div class="org-settings-grid">
                     <div class="org-settings-head"><span>名称</span><span>层级</span><span>类型</span><span>上级</span></div>
                     ${rows || '<div class="org-empty">暂无组织单元</div>'}
@@ -1216,12 +1356,11 @@
                 : (this.data.depts[0] || '');
             const allNames = this.getAllOrgNames().sort((a,b) => a.localeCompare(b, 'zh-Hans-CN'));
             title.innerText = '内容转移';
-            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'plan-report-wide-modal', 'audit-modal');
+            modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'plan-report-wide-modal');
             modal.classList.add('org-transfer-modal');
             modal.style.height = 'auto';
             body.style.display = 'block';
             body.innerHTML = `
-                <p class="org-modal-hint">用于把一级部门下的业务模块、DCC 文件库和月度计划手动迁移到二级部门。新增组织不会自动搬数据，必须在这里确认。</p>
                 <datalist id="orgTransferTargetDL">${allNames.map(d => `<option value="${escapeHTML(d)}">`).join('')}</datalist>
                 <div class="org-transfer-grid">
                     <label class="form-group">
@@ -1298,7 +1437,7 @@
             const moduleCount = moduleIds.length;
             const planCount = movePlans ? (this.data.plans || []).filter(p => p.dept === source).length : 0;
             if (!moduleCount && !planCount) return showToast('请选择至少一类要转移的内容', 'error');
-            customConfirm(`确认把 ${moduleCount} 个业务模块和 ${planCount} 条月度计划从「${source}」转移到「${target}」吗？`, async () => {
+            customConfirm("转移内容", `确认把 ${moduleCount} 个业务模块和 ${planCount} 条月度计划从「${source}」转移到「${target}」吗？`, async () => {
                 try {
                     if (!this.data.depts.includes(target)) this.data.depts.push(target);
                     const sourceOrg = this.getDeptOrg(source);
@@ -1388,7 +1527,7 @@
             setTimeout(() => {
                 const el = document.getElementById(`todo-card-${deptName}`);
                 if (el) {
-                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
                     const originalTrans = el.style.transition; el.style.transition = 'all 0.3s ease'; el.style.boxShadow = '0 0 0 4px var(--primary)';
                     setTimeout(() => { el.style.boxShadow = ''; el.style.transition = originalTrans; }, 1500);
                 }
@@ -1419,17 +1558,6 @@
                 .flatMap(m => m.subs || [])
                 .flatMap(s => s.todos || [])
                 .filter(t => !t.done).length;
-        },
-
-        renderPlanDatePair(plan, dueKeys, actualKeys) {
-            const due = this.planValue(plan, dueKeys);
-            const actual = this.planValue(plan, actualKeys);
-            return `
-                <div class="plan-date-pair">
-                    <span>计 ${escapeHTML(this.formatPlanDate(due))}</span>
-                    <span class="${actual ? 'is-done' : ''}">实 ${escapeHTML(this.formatPlanDate(actual))}</span>
-                </div>
-            `;
         },
 
         getPlanStageDefs() {
@@ -1611,27 +1739,27 @@
         updatePlanReportMonthDraftUI() {
             const pending = this.getPlanReportPendingMonths();
             const pendingSet = new Set(pending);
-            document.querySelectorAll('.plan-report-month-options button[data-month]').forEach(button => {
+            document.querySelectorAll('.wp-month-options button[data-month]').forEach(button => {
                 const selected = pendingSet.has(button.dataset.month);
                 button.classList.toggle('active', selected);
                 button.dataset.selected = selected ? 'true' : 'false';
             });
-            const count = document.querySelector('.plan-report-month-draft-count');
+            const count = document.querySelector('.wp-month-draft-count');
             if (count) count.textContent = `${pending.length}个月`;
         },
 
         cancelPlanReportMonths() {
             this.currentPlanReportPendingMonths = [...this.getPlanReportSelectedMonths()];
-            const menu = document.querySelector('.plan-report-month-menu');
+            this.updatePlanReportMonthDraftUI();
+            const menu = document.querySelector('.wp-month-menu');
             if (menu) menu.removeAttribute('open');
         },
 
         applyPlanReportMonths() {
             const selected = this.getPlanReportPendingMonths();
             this.currentPlanReportMonths = [...selected];
-            this.currentPlanMonth = selected[selected.length - 1] || this.currentPlanMonth;
             this.currentPlanReportMode = 'all';
-            const menu = document.querySelector('.plan-report-month-menu');
+            const menu = document.querySelector('.wp-month-menu');
             if (menu) menu.removeAttribute('open');
             this.refreshPlanCompletionReport();
         },
@@ -1661,24 +1789,25 @@
         updatePlanReportDeptDraftUI() {
             const pending = this.getPlanReportPendingDepts();
             const pendingSet = new Set(pending);
-            document.querySelectorAll('.plan-report-dept-options button[data-dept]').forEach(button => {
+            document.querySelectorAll('.wp-dept-options button[data-dept]').forEach(button => {
                 const selected = pendingSet.has(button.dataset.dept);
                 button.classList.toggle('active', selected);
                 button.dataset.selected = selected ? 'true' : 'false';
             });
-            const allButton = document.querySelector('.plan-report-dept-options button[data-all="true"]');
+            const allButton = document.querySelector('.wp-dept-options button[data-all="true"]');
             if (allButton) {
                 const allSelected = pending.length === 0;
                 allButton.classList.toggle('active', allSelected);
                 allButton.dataset.selected = allSelected ? 'true' : 'false';
             }
-            const count = document.querySelector('.plan-report-dept-draft-count');
+            const count = document.querySelector('.wp-dept-draft-count');
             if (count) count.textContent = pending.length ? `${pending.length}个部门` : '全部部门';
         },
 
         cancelPlanReportDepts() {
             this.currentPlanReportPendingDepts = [...this.getPlanReportSelectedDepts()];
-            const menu = document.querySelector('.plan-report-dept-menu');
+            this.updatePlanReportDeptDraftUI();
+            const menu = document.querySelector('.wp-dept-menu');
             if (menu) menu.removeAttribute('open');
         },
 
@@ -1687,18 +1816,18 @@
             this.currentPlanReportDepts = [...selected];
             this.currentPlanReportDept = selected[0] || '';
             this.currentPlanReportMode = 'all';
-            const menu = document.querySelector('.plan-report-dept-menu');
+            const menu = document.querySelector('.wp-dept-menu');
             if (menu) menu.removeAttribute('open');
             this.refreshPlanCompletionReport();
         },
 
         capturePlanReportDeptScroll() {
-            const chips = document.querySelector('.plan-report-dept-control .plan-report-chips');
+            const chips = document.querySelector('.wp-dept-control .plan-report-chips');
             if (chips) this.currentPlanReportDeptScrollLeft = chips.scrollLeft || 0;
         },
 
         restorePlanReportDeptScroll() {
-            const chips = document.querySelector('.plan-report-dept-control .plan-report-chips');
+            const chips = document.querySelector('.wp-dept-control .plan-report-chips');
             if (!chips) return;
             const left = Number(this.currentPlanReportDeptScrollLeft || 0);
             requestAnimationFrame(() => {
@@ -1736,7 +1865,7 @@
                 const res = await fetch('/api/special-board', { method: 'GET', credentials: 'include', cache: 'no-store' });
                 const json = await res.json().catch(() => ({}));
                 if (!res.ok || !json || !json.data) throw new Error(json.message || '刷新失败');
-                const data = json.data;
+                const data = window.boardOrgNames.presentBoard(json.data);
                 this.data.depts = Array.isArray(data.depts) ? data.depts : [];
                 this.data.arch = Array.isArray(data.arch) ? data.arch : [];
                 this.data.overviewNotes = data.notes || { depts: '', modules: '', flows: '', sipoc: '', drafting: '', final: '', published: '' };
@@ -2237,49 +2366,48 @@
             const monthSummary = selectedMonths.length === 1
                 ? `${selectedMonths[0].slice(0, 4)}年${selectedMonths[0].slice(5)}月`
                 : `${selectedMonths.length}个月`;
-            const deptSummary = selectedDepts.length ? `${selectedDepts.length}个部门` : '全部部门';
+            const deptSummary = selectedDepts.length === 1 ? selectedDepts[0] : selectedDepts.length ? `${selectedDepts.length}个部门` : '全部部门';
             const deptOptions = [
                 `<button type="button" class="${this.currentPlanReportPendingDepts.length ? '' : 'active'}" data-all="true" data-selected="${this.currentPlanReportPendingDepts.length ? 'false' : 'true'}" onclick="app.togglePlanReportDeptDraft('')">全部部门</button>`,
                 ...depts.map(dept => {
                     const selected = pendingDeptSet.has(dept);
-                    return `<button type="button" class="${selected ? 'active' : ''}" data-dept="${escapeHTML(dept)}" data-selected="${selected ? 'true' : 'false'}" onclick="app.togglePlanReportDeptDraft('${escapeJSStr(dept)}')">${escapeHTML(dept)}</button>`;
+                    return `<button type="button" class="${selected ? 'active' : ''}" data-dept="${escapeHTML(dept)}" data-selected="${selected ? 'true' : 'false'}" onclick="app.togglePlanReportDeptDraft('${escapeHTML(escapeJSStr(dept))}')">${escapeHTML(dept)}</button>`;
                 }),
             ].join('');
             return `
-                <div class="plan-report-controlbar">
-                    <div class="plan-report-month-control">
+                <div class="wp-controlbar">
+                    <div class="wp-month-control">
                         <span>月份</span>
-                        <details class="plan-report-month-menu">
-                            <summary><i aria-hidden="true"></i><strong>${escapeHTML(monthSummary)}</strong></summary>
-	                            <div class="plan-report-month-popover">
-	                                <div class="plan-report-month-popover-head">选择月份</div>
-	                                <div class="plan-report-month-options">${monthOptions}</div>
-                                    <div class="plan-report-month-actions">
-                                        <span>已选 <b class="plan-report-month-draft-count">${this.currentPlanReportPendingMonths.length}个月</b></span>
+                        <details class="wp-month-menu" name="report-scope">
+                            <summary><strong>${escapeHTML(monthSummary)}</strong></summary>
+	                            <div class="wp-month-popover">
+	                                <div class="wp-month-popover-head">选择月份</div>
+	                                <div class="wp-month-options">${monthOptions}</div>
+                                    <div class="wp-month-actions">
+                                        <span>已选 <b class="wp-month-draft-count">${this.currentPlanReportPendingMonths.length}个月</b></span>
                                         <button type="button" class="ghost" onclick="app.cancelPlanReportMonths()">取消</button>
                                         <button type="button" class="primary" onclick="app.applyPlanReportMonths()">确定</button>
                                     </div>
 	                            </div>
 	                        </details>
                     </div>
-	                    <div class="plan-report-dept-control">
+	                    <div class="wp-dept-control">
 	                        <span>部门</span>
-	                        <details class="plan-report-dept-menu">
-	                            <summary><i aria-hidden="true"></i><strong>${escapeHTML(deptSummary)}</strong></summary>
-                                <div class="plan-report-dept-popover">
-                                    <div class="plan-report-month-popover-head">选择部门</div>
-                                    <div class="plan-report-dept-options">${deptOptions}</div>
-                                    <div class="plan-report-dept-actions">
-                                        <span>已选 <b class="plan-report-dept-draft-count">${this.currentPlanReportPendingDepts.length ? `${this.currentPlanReportPendingDepts.length}个部门` : '全部部门'}</b></span>
+	                        <details class="wp-dept-menu" name="report-scope">
+	                            <summary><strong>${escapeHTML(deptSummary)}</strong></summary>
+                                <div class="wp-dept-popover">
+                                    <div class="wp-month-popover-head">选择部门</div>
+                                    <div class="wp-dept-options">${deptOptions}</div>
+                                    <div class="wp-dept-actions">
+                                        <span>已选 <b class="wp-dept-draft-count">${this.currentPlanReportPendingDepts.length ? `${this.currentPlanReportPendingDepts.length}个部门` : '全部部门'}</b></span>
                                         <button type="button" class="ghost" onclick="app.cancelPlanReportDepts()">取消</button>
                                         <button type="button" class="primary" onclick="app.applyPlanReportDepts()">确定</button>
                                     </div>
                                 </div>
 	                        </details>
 	                    </div>
-                    <div class="plan-report-actions">
-                        <button type="button" onclick="app.exportPlanCompletionReport()">导出</button>
-                        <button type="button" onclick="app.refreshPlanReportData()">刷新</button>
+                    <div class="wp-actions">
+                        ${this.renderPlanTools('完成报表工具', `<button type="button" onclick="app.exportPlanCompletionReport()">导出</button><button type="button" onclick="app.refreshPlanReportData()">刷新</button>`)}
                     </div>
                 </div>
             `;
@@ -2297,9 +2425,9 @@
                     plan: node.plan,
                     actual: node.actual,
                 }));
-            if (!rows.length) return '<div class="plan-report-empty">暂无统计数据</div>';
+            if (!rows.length) return '<div class="wp-empty">暂无统计数据</div>';
             return `
-                <table class="plan-report-data-table">
+                <table class="wp-table wp-data-table">
                     <thead><tr><th>${activeNode ? '部门' : '节点'}</th><th>应提供时间</th><th>已提供</th><th>按时提供</th><th>时间收集率</th><th>应完成</th><th>已完成</th><th>按时完成</th><th>完成率</th><th>按时完成率</th></tr></thead>
                     <tbody>
                         ${rows.map(row => `
@@ -2322,10 +2450,13 @@
         },
 
         renderPlanReportExceptionTable(report, activeNode) {
-            const rows = this.getPlanReportExceptions(report, activeNode).slice(0, 80);
-            if (!rows.length) return '<div class="plan-report-empty">当前筛选下暂无异常</div>';
+            const allRows = this.getPlanReportExceptions(report, activeNode);
+            const scope = JSON.stringify([boardFileAccount(), report.months, report.selectedDepts, activeNode?.key]);
+            const page = FileViews.pageWindow('board-report-exceptions', allRows.length, scope);
+            const rows = allRows.slice(page.start, page.end);
+            if (!rows.length) return '<div class="wp-empty">当前筛选下暂无异常</div>';
             return `
-                <table class="plan-report-data-table compact">
+                <div class="wp-table-scroll"><table class="wp-table wp-data-table compact">
                     <thead><tr><th>部门</th><th>节点</th><th>类型</th><th>对象</th><th>应完成/截止</th><th>实际/已填</th><th>状态</th></tr></thead>
                     <tbody>
                         ${rows.map(row => `
@@ -2336,11 +2467,12 @@
                                 <td>${escapeHTML(row.target)}</td>
                                 <td>${escapeHTML(row.planDate)}</td>
                                 <td>${escapeHTML(row.actualDate)}</td>
-                                <td><span class="plan-report-status warn">${escapeHTML(row.status)}</span></td>
+                                <td><span class="wp-status warn">${escapeHTML(row.status)}</span></td>
                             </tr>
                         `).join('')}
                     </tbody>
-                </table>
+                </table></div>
+                ${FileViews.pageControl('board-report-exceptions', page)}
             `;
         },
 
@@ -2381,7 +2513,7 @@
         renderPlanReportHeatmap(report) {
             const rows = this.getPlanReportHeatmapRows(report);
             const nodes = report.timelineNodes || [];
-            if (!rows.length || !nodes.length) return '<div class="plan-report-empty">暂无热力数据</div>';
+            if (!rows.length || !nodes.length) return '<div class="wp-empty">暂无热力数据</div>';
             return `
                 <div class="plan-report-heatmap" style="--node-count:${nodes.length}">
                     <div class="plan-report-heatmap-head">
@@ -2547,7 +2679,7 @@
 
         renderPlanReportIntegratedTable(report) {
             const nodes = this.getPlanReportIntegratedNodes(report);
-            if (!nodes.length) return '<div class="plan-report-empty">暂无统计数据</div>';
+            if (!nodes.length) return '<div class="wp-empty">暂无统计数据</div>';
             const activeMode = this.currentPlanReportMode || 'all';
             const width = nodes.length * 100;
             const height = 224;
@@ -2640,147 +2772,20 @@
             `;
         },
 
-        getPlanReportSplitComboNodes(report, kind = 'plan') {
-            return this.getPlanReportBoardNodes(report, kind).map(node => ({
-                ...node,
-                type: kind,
-                selectKey: node.key,
-                totalLabel: kind === 'plan' ? '应收' : '应完',
-                valueLabel: kind === 'plan'
-                    ? (node.key === 'collection' ? '已收' : '已填')
-                    : '已完',
-                missingLabel: kind === 'plan'
-                    ? (node.key === 'collection' ? '未收' : '未填')
-                    : '未完',
-                lateLabel: '逾期',
-                rateLabel: kind === 'plan' ? '收集率' : '完成率',
-                onTimeRateLabel: kind === 'plan' ? '按时收集率' : '按时完成率',
-            }));
+        renderPlanRate(value, label = '完成率') {
+            return `<span class="wp-rate"><meter min="0" max="100" value="${Number(value)}" aria-label="${escapeHTML(label)}"></meter>${Number(value)}%</span>`;
         },
 
-        renderPlanReportLegend(items) {
-            return `
-                <div class="plan-report-combo-legend">
-                    ${items.map(item => `<span class="${escapeHTML(item.key)}"><i></i>${escapeHTML(item.label)}</span>`).join('')}
-                </div>
-            `;
-        },
-
-        renderPlanReportSplitComboChart(report, kind = 'plan') {
-            const nodes = this.getPlanReportSplitComboNodes(report, kind);
-            if (!nodes.length) return '';
-            const activeMode = this.currentPlanReportMode || 'all';
-            const width = Math.max(nodes.length * 150, 900);
-            const lineHeight = 118;
-            const lineTop = 16;
-            const lineBase = lineHeight - 16;
-            const barMaxHeight = 168;
-            const maxTotal = Math.max(1, ...nodes.map(node => Number(node.total || 0)));
-            const niceAxis = (value) => {
-                const raw = Math.max(1, Number(value || 1));
-                if (raw <= 10) return 10;
-                if (raw <= 20) return 20;
-                if (raw <= 50) return Math.ceil(raw / 10) * 10;
-                if (raw <= 100) return Math.ceil(raw / 20) * 20;
-                return Math.ceil(raw / 50) * 50;
-            };
-            const axisMax = niceAxis(maxTotal);
-            const axisMid = Math.round(axisMax / 2);
-            const xFor = (index) => Math.round((width / nodes.length) * (index + .5));
-            const yForRate = (rate) => Math.round(lineBase - (Math.max(0, Math.min(100, Number(rate || 0))) / 100) * (lineBase - lineTop));
-            const ratePoints = nodes.map((node, index) => `${xFor(index)},${yForRate(node.rate)}`).join(' ');
-            const onTimePoints = nodes.map((node, index) => `${xFor(index)},${yForRate(node.onTimeRate)}`).join(' ');
-            const rateDots = nodes.map((node, index) => `
-                <g>
-                    <circle cx="${xFor(index)}" cy="${yForRate(node.rate)}" r="4.5"></circle>
-                    <text class="rate-label" x="${xFor(index)}" y="${Math.max(14, yForRate(node.rate) - 11)}">${node.rate}%</text>
-                </g>
-            `).join('');
-            const onTimeDots = nodes.map((node, index) => `
-                <g>
-                    <circle cx="${xFor(index)}" cy="${yForRate(node.onTimeRate)}" r="4"></circle>
-                    <text class="ontime-label" x="${xFor(index)}" y="${Math.min(lineBase - 7, yForRate(node.onTimeRate) + 18)}">${node.onTimeRate}%</text>
-                </g>
-            `).join('');
-            const title = kind === 'plan' ? '计划收集完成情况' : '实际文件完成情况';
-            const legendItems = kind === 'plan'
-                ? [
-                    { key: 'total', label: '应收' },
-                    { key: 'done', label: '已收' },
-                    { key: 'missing', label: '未收' },
-                    { key: 'late', label: '逾期' },
-                    { key: 'rate', label: '收集率' },
-                    { key: 'ontime', label: '按时收集率' },
-                ]
-                : [
-                    { key: 'total', label: '应完' },
-                    { key: 'done', label: '已完' },
-                    { key: 'missing', label: '未完' },
-                    { key: 'late', label: '逾期' },
-                    { key: 'rate', label: '完成率' },
-                    { key: 'ontime', label: '按时完成率' },
-                ];
-            const barHtml = nodes.map(node => {
-                const total = Math.max(0, Number(node.total || 0));
-                const totalHeight = total > 0 ? Math.max(12, Math.round((total / axisMax) * barMaxHeight)) : 4;
-                const valueToHeight = (value) => value > 0 ? Math.max(7, Math.round((Number(value || 0) / axisMax) * barMaxHeight)) : 4;
-                const doneHeight = valueToHeight(node.value);
-                const missingHeight = valueToHeight(node.missing);
-                const lateHeight = valueToHeight(node.late);
-                const active = activeMode === node.selectKey;
-                return `
-                    <button type="button" class="plan-report-continuous-group ${kind} ${active ? 'active' : ''}"
-                        onclick="app.setPlanReportMode('${escapeJSStr(node.selectKey)}')">
-                        <div class="plan-report-total-column" style="--total-h:${totalHeight}px;">
-                            <span class="total-badge">${node.total}</span>
-                            <div class="inner-bars">
-                                <span class="inner-bar done ${node.value ? '' : 'zero'}" style="--bar-h:${doneHeight}px;"><b>${node.value}</b><i>${escapeHTML(node.valueLabel)}</i></span>
-                                <span class="inner-bar missing ${node.missing ? '' : 'zero'}" style="--bar-h:${missingHeight}px;"><b>${node.missing}</b><i>${escapeHTML(node.missingLabel)}</i></span>
-                                <span class="inner-bar late ${node.late ? '' : 'zero'}" style="--bar-h:${lateHeight}px;"><b>${node.late}</b><i>${escapeHTML(node.lateLabel)}</i></span>
-                            </div>
-                        </div>
-                        <div class="plan-report-combo-label">${escapeHTML(node.label)}</div>
-                    </button>
-                `;
-            }).join('');
-            return `
-                <section class="plan-report-combo-card ${kind} plan-report-continuous-card">
-                    <div class="plan-report-combo-head">
-                        <div>
-                            <strong>${escapeHTML(title)}</strong>
-                        </div>
-                        ${this.renderPlanReportLegend(legendItems)}
-                    </div>
-                    <div class="plan-report-combo-scroll">
-                        <div class="plan-report-combo-stage" style="--node-count:${nodes.length};--chart-width:${width}px;">
-	                            <div class="plan-report-combo-axis axis-left">
-	                                <span>数量（份）</span>
-	                                <b>${axisMax}</b>
-	                                <b>${axisMid}</b>
-	                                <b>0</b>
-	                            </div>
-                            <div class="plan-report-combo-axis axis-right">
-                                <span>比例（%）</span>
-                                <b>100%</b>
-                                <b>50%</b>
-                                <b>0%</b>
-                            </div>
-                            <div class="plan-report-combo-line-zone">
-                                <svg viewBox="0 0 ${width} ${lineHeight}" preserveAspectRatio="none" aria-hidden="true">
-                                    <polyline class="rate-line" points="${ratePoints}"></polyline>
-                                    <polyline class="ontime-line" points="${onTimePoints}"></polyline>
-                                    <g class="rate-dots">${rateDots}</g>
-                                    <g class="ontime-dots">${onTimeDots}</g>
-                                </svg>
-                            </div>
-                            <div class="plan-report-combo-zero-line"><span>0%</span></div>
-                            <div class="plan-report-combo-bars">
-                                ${barHtml}
-                            </div>
-                        </div>
-                    </div>
-                </section>
-            `;
+        renderPlanReportStageTable(report, kind) {
+            const collection = kind === 'plan';
+            const nodes = this.getPlanReportBoardNodes(report, kind);
+            const rate = collection ? '收集率' : '完成率';
+            const rows = nodes.map(node => `<tr>
+                <th scope="row"><button class="wp-link" onclick="app.setPlanReportMode('${escapeJSStr(node.key)}')">${escapeHTML(node.label)}</button></th>
+                <td>${node.total}</td><td>${node.value}</td><td>${node.missing}</td><td class="${node.late ? 'wp-late' : ''}">${node.late}</td>
+                <td>${this.renderPlanRate(node.rate, rate)}</td><td>${node.onTimeRate}%</td></tr>`).join('');
+            return `<section class="wp-report-panel"><h3>${collection ? '计划收集' : '实际文件完成'}</h3>
+                <div class="wp-table-scroll"><table class="wp-table wp-report-stages"><thead><tr><th>节点</th><th>${collection ? '应收' : '应完'}</th><th>${collection ? '已收' : '已完'}</th><th>${collection ? '未收' : '未完'}</th><th>逾期</th><th>${rate}</th><th>按时率</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
         },
 
         getPlanReportSummaryCardData(report, kind = 'plan') {
@@ -2835,28 +2840,13 @@
 
         renderPlanReportSummaryCard(report, kind = 'plan') {
             const data = this.getPlanReportSummaryCardData(report, kind);
-            const chipList = (items, tone) => items.length
-                ? items.map(item => `<span class="${tone}">${escapeHTML(item)}</span>`).join('')
-                : '<em>暂无</em>';
-            return `
-                <section class="plan-report-side-card ${kind}">
-                    <div class="plan-report-side-title">
-                        <strong>${escapeHTML(data.title)}</strong>
-                        <span>${escapeHTML(data.node?.label || '当前筛选')}</span>
-                    </div>
-                    <div class="plan-report-side-stats">
-                        <div class="${data.doneTone}"><i></i><span>${escapeHTML(data.doneLabel)}</span><b>${data.done}</b></div>
-                        <div class="${data.missingTone}"><i></i><span>${escapeHTML(data.missingLabel)}</span><b>${data.missing}</b></div>
-                        <div class="${data.lateTone}"><i></i><span>${escapeHTML(data.lateLabel)}</span><b>${data.late}</b></div>
-                    </div>
-                    <div class="plan-report-side-tags">
-                        <p>${escapeHTML(data.lateDeptLabel)}（${data.lateDepts.length}）</p>
-                        <div>${chipList(data.lateDepts, 'orange')}</div>
-                        <p>${escapeHTML(data.missingDeptLabel)}（${data.missingDepts.length}）</p>
-                        <div>${chipList(data.missingDepts, 'red')}</div>
-                    </div>
-                </section>
-            `;
+            const group = (label, items) => `<details class="wp-issues"><summary>${escapeHTML(label)} <span>${items.length}</span></summary>
+                ${items.length ? `<ul>${items.map(item => `<li>${escapeHTML(item)}</li>`).join('')}</ul>` : '<p>暂无记录</p>'}</details>`;
+            return `<section class="wp-report-panel">
+                <h3>${escapeHTML(data.title)} <span>${escapeHTML(data.node?.label || '当前筛选')}</span></h3>
+                <dl class="wp-report-totals wp-metric-strip">${[[data.doneLabel,data.done],[data.missingLabel,data.missing],[data.lateLabel,data.late]].map(([label,n]) => `<div><dt>${escapeHTML(label)}</dt><dd>${n}</dd></div>`).join('')}</dl>
+                ${group(data.lateDeptLabel, data.lateDepts)}${group(data.missingDeptLabel, data.missingDepts)}
+            </section>`;
         },
 
         renderPlanReportNodeLists(report, activeNode) {
@@ -2882,332 +2872,46 @@
                 ];
             }
             return `
-                <section class="plan-report-panel">
-                    <div class="plan-report-panel-head"><div><strong>${escapeHTML(activeNode.label)}部门清单</strong><span>按当前部门组合筛选</span></div></div>
-                    <div class="plan-report-node-lists">
+                <section class="wp-report-panel">
+                    <h3>${escapeHTML(activeNode.label)}部门清单</h3>
+                    <div class="wp-issue-grid">
                         ${groups.map(group => `
-                            <div class="plan-report-node-list ${group.tone}">
-                                <strong>${escapeHTML(group.title)}</strong>
-                                <div>${chipList(group.items)}</div>
-                            </div>
+                            <details class="wp-issues">
+                                <summary>${escapeHTML(group.title)} <span>${group.items.length}</span></summary>
+                                <div class="wp-issue-tags">${chipList(group.items)}</div>
+                            </details>
                         `).join('')}
                     </div>
                 </section>
             `;
         },
 
-        renderPlanCompletionSummary(report, options = {}) {
+        renderPlanCompletionSummary(report) {
             const activeNode = this.getActivePlanReportNode(report);
-            return `
-                <div class="plan-report-shell" data-version="20260510-plan-report-entry-metrics">
-                    ${this.renderPlanReportFilters(report)}
-                    <div class="plan-report-split-combo-layout">
-                        <div class="plan-report-split-main">
-                            ${this.renderPlanReportSplitComboChart(report, 'plan')}
-                            ${this.renderPlanReportSplitComboChart(report, 'actual')}
-                        </div>
-                        <aside class="plan-report-split-side">
-                            ${this.renderPlanReportSummaryCard(report, 'plan')}
-                            ${this.renderPlanReportSummaryCard(report, 'actual')}
-                        </aside>
-                    </div>
-                    <details class="plan-report-detail-drawer">
-                        <summary>
-                            <span>查看明细</span>
-                            <em>${activeNode ? `${activeNode.label} · 当前筛选` : '节点明细 · 异常清单'}</em>
-                        </summary>
-                        ${this.renderPlanReportNodeLists(report, activeNode)}
-                        <div class="plan-report-bottom-grid">
-                            <section class="plan-report-panel">
-                                <div class="plan-report-panel-head"><div><strong>${activeNode ? '部门明细' : '节点明细'}</strong><span>当前筛选口径</span></div></div>
-                                <div class="plan-report-table-scroll">${this.renderPlanReportDetailTable(report, activeNode)}</div>
-                            </section>
-                            <section class="plan-report-panel">
-                                <div class="plan-report-panel-head"><div><strong>异常清单</strong><span>未按期、未完成、未排期</span></div></div>
-                                <div class="plan-report-table-scroll">${this.renderPlanReportExceptionTable(report, activeNode)}</div>
-                            </section>
-                        </div>
-                    </details>
-                </div>
-            `;
-        },
-
-        async renderPlanReportCharts(report, mainChartId = 'planReportMainChart', structureChartId = 'planReportStructureChart') {
-            try {
-                if (!window.Chart) {
-                    const ready = await ensureChartLibraries();
-                    if (!ready || !window.Chart) return;
-                }
-                registerChartDataLabels();
-                window.Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-                window.Chart.defaults.color = '#667085';
-                const activeNode = this.getActivePlanReportNode(report);
-                this.renderPlanReportMainChart(report, activeNode, mainChartId);
-                this.renderPlanReportStructureChart(report, activeNode, structureChartId);
-            } catch (err) {
-                console.error('Plan report charts rendering failed', err);
-            }
-        },
-
-        renderPlanReportMainChart(report, activeNode, chartId) {
-            const canvas = document.getElementById(chartId);
-            if (!canvas || !window.Chart) return;
-            const chartKey = `${chartId}-main`;
-            if (this.charts[chartKey]) { try { this.charts[chartKey].destroy(); } catch(e) {} }
-            const plugins = window.ChartDataLabels ? [window.ChartDataLabels] : [];
-            const palette = this.getPlanReportPalette();
-            const rows = activeNode
-                ? this.getPlanReportDeptRows(report, activeNode)
-                : (report.timelineNodes || []).map(node => ({ dept: node.label, plan: node.plan, actual: node.actual }));
-            const labels = rows.map(row => row.dept);
-            this.preparePlanReportComboCanvas(canvas, labels.length, activeNode ? 112 : 132);
-            this.charts[chartKey] = new window.Chart(canvas, {
-                type: 'bar',
-                plugins,
-                data: {
-                    labels,
-                    datasets: [
-                        { type: 'bar', yAxisID: 'count', label: '应提供/应完成', data: rows.map(row => row.plan.total), backgroundColor: 'rgba(102, 112, 133, .22)', borderRadius: 8, maxBarThickness: 24 },
-                        { type: 'bar', yAxisID: 'count', label: '已提供时间', data: rows.map(row => row.plan.provided), backgroundColor: 'rgba(10, 132, 255, .62)', borderRadius: 8, maxBarThickness: 24 },
-                        { type: 'bar', yAxisID: 'count', label: '已实际完成', data: rows.map(row => row.actual.done), backgroundColor: 'rgba(52, 199, 89, .62)', borderRadius: 8, maxBarThickness: 24 },
-                        { type: 'line', yAxisID: 'rate', label: '时间收集率', data: rows.map(row => row.plan.rate), borderColor: palette[0], backgroundColor: palette[0], tension: .32, pointRadius: 3, pointHoverRadius: 5, borderWidth: 2 },
-                        { type: 'line', yAxisID: 'rate', label: '按时收集率', data: rows.map(row => row.plan.onTimeRate), borderColor: palette[5], backgroundColor: palette[5], tension: .32, pointRadius: 3, pointHoverRadius: 5, borderWidth: 2, borderDash: [5, 4] },
-                        { type: 'line', yAxisID: 'rate', label: '实际完成率', data: rows.map(row => row.actual.rate), borderColor: palette[1], backgroundColor: palette[1], tension: .32, pointRadius: 3, pointHoverRadius: 5, borderWidth: 2 },
-                        { type: 'line', yAxisID: 'rate', label: '按时完成率', data: rows.map(row => row.actual.onTimeRate), borderColor: palette[2], backgroundColor: palette[2], tension: .32, pointRadius: 3, pointHoverRadius: 5, borderWidth: 2, borderDash: [5, 4] },
-                    ],
-                },
-                options: this.getPlanReportComboChartOptions(),
-            });
-        },
-
-        renderPlanReportStructureChart(report, activeNode, chartId) {
-            const canvas = document.getElementById(chartId);
-            if (!canvas || !window.Chart) return;
-            const chartKey = `${chartId}-structure`;
-            if (this.charts[chartKey]) { try { this.charts[chartKey].destroy(); } catch(e) {} }
-            const rows = this.getPlanReportStructureRows(report, activeNode);
-            const totals = rows.reduce((sum, row) => {
-                sum.planMissing += Number(row.planMissing || 0);
-                sum.actualOverdue += Number(row.actualOverdue || 0);
-                sum.actualMissing += Number(row.actualMissing || 0);
-                return sum;
-            }, { planMissing: 0, actualOverdue: 0, actualMissing: 0 });
-            this.preparePlanReportFixedCanvas(canvas);
-            this.charts[chartKey] = new window.Chart(canvas, {
-                type: 'bar',
-                plugins: window.ChartDataLabels ? [window.ChartDataLabels] : [],
-                data: {
-                    labels: ['未提供时间', '逾期/超期', '未完成'],
-                    datasets: [
-                        { label: '风险项', data: [totals.planMissing, totals.actualOverdue, totals.actualMissing], backgroundColor: ['#ff9f0a', '#ff375f', '#d0d5dd'], borderRadius: 12, maxBarThickness: 54 },
-                    ],
-                },
-                options: this.getPlanReportRiskChartOptions(),
-            });
-        },
-
-        getPlanReportPalette() {
-            return ['#0a84ff', '#34c759', '#ff9f0a', '#5856d6', '#af52de', '#00c7be', '#ff375f', '#5e5ce6', '#30b0c7', '#64d2ff'];
-        },
-
-        preparePlanReportComboCanvas(canvas, labelCount, pxPerLabel = 112) {
-            const box = canvas.closest('.plan-report-chart-box');
-            const baseWidth = box ? Math.max(box.clientWidth - 28, 720) : 900;
-            const width = Math.max(baseWidth, Math.max(labelCount, 1) * pxPerLabel);
-            const height = box ? Math.max(box.clientHeight - 32, 300) : 340;
-            if (box) box.style.overflowX = 'auto';
-            canvas.width = width;
-            canvas.height = height;
-            canvas.style.width = `${width}px`;
-            canvas.style.height = `${height}px`;
-        },
-
-        preparePlanReportFixedCanvas(canvas) {
-            const box = canvas.closest('.plan-report-chart-box');
-            const width = box ? Math.max(box.clientWidth - 28, 320) : 420;
-            const height = box ? Math.max(box.clientHeight - 32, 260) : 320;
-            if (box) box.style.overflowX = 'hidden';
-            canvas.width = width;
-            canvas.height = height;
-            canvas.style.width = `${width}px`;
-            canvas.style.height = `${height}px`;
-        },
-
-        getPlanReportRadarOptions() {
-            return {
-                responsive: true,
-                maintainAspectRatio: false,
-                layout: { padding: { top: 10, right: 24, bottom: 10, left: 24 } },
-                scales: {
-                    r: {
-                        min: 0,
-                        max: 100,
-                        angleLines: { color: '#edf2f7' },
-                        grid: { color: '#edf2f7' },
-                        pointLabels: { color: '#344054', font: { size: 12, weight: '700' } },
-                        ticks: {
-                            backdropColor: 'transparent',
-                            color: '#98a2b3',
-                            stepSize: 20,
-                            callback: value => `${value}%`,
-                        },
-                    },
-                },
-                plugins: {
-                    legend: { display: true, position: 'top', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } },
-                    datalabels: { display: false },
-                    tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${ctx.parsed.r}%` } },
-                },
-            };
-        },
-
-        getPlanReportComboChartOptions() {
-            return {
-                responsive: false,
-                maintainAspectRatio: false,
-                layout: { padding: { top: 18, right: 18, bottom: 0, left: 0 } },
-                scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: {
-                            color: '#667085',
-                            autoSkip: false,
-                            maxRotation: 0,
-                            minRotation: 0,
-                            font: { size: 11, weight: '700' },
-                            callback: function(value) {
-                                const label = this.getLabelForValue ? this.getLabelForValue(value) : value;
-                                return String(label).length > 8 ? `${String(label).slice(0, 8)}...` : label;
-                            },
-                        },
-                    },
-                    count: {
-                        type: 'linear',
-                        position: 'left',
-                        beginAtZero: true,
-                        grid: { color: '#edf2f7' },
-                        ticks: { precision: 0, color: '#667085' },
-                        title: { display: true, text: '数量', color: '#667085', font: { size: 11, weight: '700' } },
-                    },
-                    rate: {
-                        type: 'linear',
-                        position: 'right',
-                        beginAtZero: true,
-                        max: 100,
-                        grid: { drawOnChartArea: false },
-                        ticks: { callback: value => `${value}%`, color: '#667085' },
-                        title: { display: true, text: '比例', color: '#667085', font: { size: 11, weight: '700' } },
-                    },
-                },
-                plugins: {
-                    legend: {
-                        display: true,
-                        position: 'top',
-                        labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, padding: 12, font: { size: 11, weight: '700' } },
-                    },
-                    datalabels: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            title: items => items && items.length ? items[0].label : '',
-                            label: ctx => {
-                                const suffix = ctx.dataset.yAxisID === 'rate' ? '%' : '';
-                                return `${ctx.dataset.label}: ${ctx.parsed.y}${suffix}`;
-                            },
-                        },
-                    },
-                },
-            };
-        },
-
-        getPlanReportRiskChartOptions() {
-            return {
-                responsive: false,
-                maintainAspectRatio: false,
-                indexAxis: 'y',
-                layout: { padding: { top: 12, right: 18, bottom: 0, left: 0 } },
-                scales: {
-                    x: {
-                        beginAtZero: true,
-                        grid: { color: '#edf2f7' },
-                        ticks: { precision: 0, color: '#667085' },
-                    },
-                    y: {
-                        grid: { display: false },
-                        ticks: { color: '#667085', font: { size: 12, weight: '760' } },
-                    },
-                },
-                plugins: {
-                    legend: { display: false },
-                    datalabels: {
-                        display: ctx => Number(ctx.dataset.data[ctx.dataIndex]) > 0,
-                        color: '#344054',
-                        anchor: 'end',
-                        align: 'right',
-                        font: { weight: '800', size: 11 },
-                    },
-                    tooltip: { callbacks: { label: ctx => `${ctx.label}: ${ctx.parsed.x}` } },
-                },
-            };
-        },
-
-        getPlanReportChartOptions({ line = false, horizontal = false, stacked = false, percent = false } = {}) {
-            return {
-                responsive: true,
-                maintainAspectRatio: false,
-                indexAxis: horizontal ? 'y' : 'x',
-                layout: { padding: { top: 18, right: 14, bottom: 4, left: 4 } },
-                scales: {
-                    x: {
-                        beginAtZero: true,
-                        max: percent && horizontal ? 100 : undefined,
-                        stacked,
-                        grid: { display: !horizontal, color: '#edf2f7' },
-                        ticks: {
-                            callback: function(value) {
-                                if (percent && horizontal) return `${value}%`;
-                                return this.getLabelForValue ? this.getLabelForValue(value) : value;
-                            },
-                            precision: 0,
-                        },
-                    },
-                    y: {
-                        beginAtZero: true,
-                        max: line || (percent && !horizontal) ? 100 : undefined,
-                        stacked,
-                        grid: { color: '#edf2f7' },
-                        ticks: {
-                            callback: function(value) {
-                                if (line) return `${value}%`;
-                                return this.getLabelForValue ? this.getLabelForValue(value) : value;
-                            },
-                            precision: 0,
-                        },
-                    },
-                },
-                plugins: {
-                    legend: { display: true, position: 'top', labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } },
-                    datalabels: {
-                        display: ctx => !line && Number(ctx.dataset.data[ctx.dataIndex]) > 0,
-                        color: '#344054',
-                        anchor: 'end',
-                        align: 'right',
-                        font: { weight: '700', size: 10 },
-                        formatter: value => percent ? `${value}%` : value,
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: ctx => `${ctx.dataset.label}: ${ctx.parsed.x !== undefined && horizontal ? ctx.parsed.x : ctx.parsed.y}${percent || line ? '%' : ''}`,
-                        },
-                    },
-                },
-            };
+            return `<div class="plan-report-shell wp-report">
+                ${this.renderPlanReportFilters(report)}
+                ${activeNode ? `<div class="wp-head"><h2>${escapeHTML(activeNode.label)}明细</h2><button type="button" class="btn btn-outline" onclick="app.setPlanReportMode('all')">返回全部节点</button></div>
+                    ${this.renderPlanReportNodeLists(report, activeNode)}
+                    <section class="wp-report-panel"><h3>部门明细</h3><div class="wp-table-scroll">${this.renderPlanReportDetailTable(report, activeNode)}</div></section>` :
+                    `<div class="wp-report-grid">${this.renderPlanReportStageTable(report, 'plan')}${this.renderPlanReportStageTable(report, 'actual')}</div>
+                     <details class="wp-drawer"><summary>节点明细</summary><div class="wp-table-scroll">${this.renderPlanReportDetailTable(report, null)}</div></details>`}
+                <div class="wp-report-grid wp-report-cards">${this.renderPlanReportSummaryCard(report,'plan')}${this.renderPlanReportSummaryCard(report,'actual')}</div>
+                <details class="wp-drawer wp-report-exceptions" ${activeNode ? 'open' : ''}><summary>异常清单</summary><div class="wp-exception-rows">${this.renderPlanReportExceptionTable(report, activeNode)}</div></details>
+            </div>`;
         },
 
         renderPlanCompletionReportBody() {
             const body = document.getElementById('modalFormContainer');
             if (!body) return;
             const report = this.calculatePlanCompletionReport();
+            const exceptionsOpen = body.querySelector('.wp-report-exceptions')?.open;
             body.innerHTML = this.renderPlanCompletionSummary(report);
+            const exceptions = body.querySelector('.wp-report-exceptions');
+            if (exceptionsOpen) exceptions.open = true;
+            FileViews.bindPager(exceptions, 'board-report-exceptions', () => {
+                exceptions.querySelector('.wp-exception-rows').innerHTML =
+                    this.renderPlanReportExceptionTable(report, this.getActivePlanReportNode(report));
+            });
             this.restorePlanReportDeptScroll();
         },
 
@@ -3218,30 +2922,57 @@
                 return;
             }
             try {
+                window.boardLocation.enter('planDashboard');
                 this.currentViewType = 'planDashboard';
                 this.currentDept = null;
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => el.classList.remove('active'));
-                ['btnOverview', 'btnPlan', 'btnOrgChart', 'btnAuditOverview', 'btnPlanDashboard'].forEach(id => {
+                ['btnOverview', 'btnPlan', 'btnOrgChart', 'btnPlanDashboard'].forEach(id => {
                     const el = document.getElementById(id);
                     if (el) el.classList.toggle('active', id === 'btnPlanDashboard');
                 });
-                document.getElementById('headerAddBtn').style.display = 'none';
-                document.getElementById('viewTitle').innerText = '📅 计划看板';
+                document.getElementById('viewTitle').innerText = '计划看板';
                 this.renderPlanDashboardPage();
+                document.getElementById('mainContent').scrollTop = 0;
             } catch (e) { console.error(e); }
         },
 
-        async renderPlanDashboardPage() {
+        setPlanDashboardTab(tab) {
+            if (tab === (this.planDashboardTab || 'work')) return;
+            this.planDashboardTab = tab;
+            document.querySelector('.wp-dashboard')?.setAttribute('data-pane','list');
+            const forward = document.querySelector('.wp-dashboard-forward');
+            if (forward) forward.textContent = this.planDashboardDetailLabel() + ' ›';
+            document.querySelectorAll('.wp-tabs [data-plan-tab]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.planTab === tab));
+            });
+            return this.renderPlanDashboardPage(true);
+        },
+
+        async renderPlanDashboardPage(sectionOnly = false) {
             const container = document.getElementById('mainContent');
-            if (!container) return;
-            await this.loadPlanPublishedWeeklyStats();
-            container.innerHTML = this.renderPlanDashboardHtml();
-            await new Promise(r => requestAnimationFrame(r));
-            if (typeof ensureChartLibraries === 'function') {
-                try { await ensureChartLibraries(); } catch (_) {}
-            }
-            this.renderPlanDashboardCharts();
+            if (!container || this.currentViewType !== 'planDashboard') return;
+            const panel = sectionOnly && container.querySelector('.wp-dashboard-panel');
+            (panel || container).querySelectorAll('canvas').forEach(canvas => window.Chart?.getChart(canvas)?.destroy());
+            if (panel) panel.innerHTML = this.renderPlanDashboardHtml(true);
+            else container.innerHTML = this.renderPlanDashboardHtml();
             this.bindPlanDashboardOutsideClose();
+            FileViews.layout(container,"board-agenda","#wp-follow-items");
+            const queue = container.querySelector('.wp-work-queue');
+            if (queue) FileViews.bindPager(queue, "board-agenda", () => this.refreshPlanAgendaPage(queue));
+            if (this.planDashboardTab === 'history' && !this.planPublishedWeeklyStats && !this.planPublishedWeeklyStatsError) {
+                await this.loadPlanPublishedWeeklyStats();
+                if (this.currentViewType !== 'planDashboard' || this.planDashboardTab !== 'history') return;
+                container.querySelector('.wp-dashboard-panel').innerHTML = this.renderPlanPublishedWeeklyStatsTable(this.planPublishedWeeklyStats);
+            }
+            if (this.planDashboardTab === 'history') {
+                const panel = container.querySelector('.wp-dashboard-panel');
+                FileViews.bindPager(panel, 'board-release-history', () => {
+                    panel.innerHTML = this.renderPlanPublishedWeeklyStatsTable(this.planPublishedWeeklyStats);
+                });
+            }
+            if (this.planDashboardTab === 'analysis' && await ensureChartLibraries()
+                && this.currentViewType === 'planDashboard' && this.planDashboardTab === 'analysis') {
+                this.renderPlanDashboardCharts();
+            }
         },
 
         async loadPlanPublishedWeeklyStats(force = false) {
@@ -3253,6 +2984,8 @@
                 const res = await fetch('/api/special-board/published-weekly', { method: 'GET', credentials: 'include', cache: 'no-store' });
                 const json = await res.json().catch(() => ({}));
                 if (!res.ok || !json || !json.ok) throw new Error(json.error || json.message || '发布统计加载失败');
+                const files = [...(json.noDateFiles || []), ...(json.futureFiles || []), ...(json.rows || []).flatMap(row => row.files || [])];
+                files.forEach(file => { file.dept = window.boardOrgNames.displayName(file.dept); });
                 this.planPublishedWeeklyStats = json;
                 return json;
             } catch (err) {
@@ -3313,9 +3046,15 @@
         },
         clearPlanDashboardMonths() { this.getPlanDashboardFilters().months = []; this.renderPlanDashboardPage(); },
         clearPlanDashboardDepts() { this.getPlanDashboardFilters().depts = []; this.renderPlanDashboardPage(); },
-        setPlanDashboardPopover(which) {
-            const f = this.getPlanDashboardFilters();
-            f.openPopover = f.openPopover === which ? null : which;
+        clearPlanDashboardScope() {
+            this._planDashboardFilters = { months: [], depts: [], openPopover: null };
+            this.renderPlanDashboardPage();
+        },
+        setPlanDashboardPopover(element, which) {
+            if (!element.isConnected) return;
+            const filters = this.getPlanDashboardFilters();
+            if (element.open) filters.openPopover = which;
+            else if (filters.openPopover === which) filters.openPopover = null;
         },
 
         getPlanDashboardAvailableMonths() {
@@ -3424,11 +3163,11 @@
                     const due = parseDate(state.dueRaw);
                     if (due && !state.done && !isCancel) {
                         if (due.getTime() < today.getTime()) {
-                            overdueRows.push({ id: p.id, dept, fileName, owner, stage: stage.label, due: state.dueRaw, daysOver: Math.floor((today - due) / 86400000) });
+                            overdueRows.push({ id: p.id, dept, fileName, owner, status, stage: stage.label, due: state.dueRaw, daysOver: Math.floor((today - due) / 86400000) });
                             overduePlanIds.add(p.id);
                             kpi.overdueStages++;
                         } else if (due.getTime() <= weekEnd.getTime()) {
-                            dueThisWeekRows.push({ id: p.id, dept, fileName, owner, stage: stage.label, due: state.dueRaw, daysLeft: Math.ceil((due - today) / 86400000) });
+                            dueThisWeekRows.push({ id: p.id, dept, fileName, owner, status, stage: stage.label, due: state.dueRaw, daysLeft: Math.ceil((due - today) / 86400000) });
                             dueWeekPlanIds.add(p.id);
                             kpi.dueThisWeekStages++;
                         }
@@ -3444,7 +3183,7 @@
                         const days = (lastActualDate - created) / 86400000;
                         if (days >= 0 && days < 365 * 2) { cycleSum += days; cycleCount++; }
                     }
-                    if (lastActualDate) recentDoneRows.push({ id: p.id, dept, fileName, owner, doneAt: lastActualDate.toISOString() });
+                    if (lastActualDate) recentDoneRows.push({ id: p.id, dept, fileName, owner, status, doneAt: lastActualDate.toISOString() });
                 }
 
                 // 月度趋势：统一按计划月份归因
@@ -3484,8 +3223,7 @@
         renderPlanPublishedWeeklyStatsTable(stats) {
             if (this.planPublishedWeeklyStatsError) {
                 return `
-                    <h3 class="aov-h">📚 历史文件发布周统计</h3>
-                    <div class="aov-card pdb-release-empty">
+                    <div class="wp-dashboard-main pdb-release-empty">
                         <div class="pdb-release-empty-title">发布统计加载失败</div>
                         <div class="muted">${escapeHTML(this.planPublishedWeeklyStatsError)}</div>
                         <button type="button" class="pdb-release-refresh" onclick="app.refreshPlanPublishedWeeklyStats()">重新加载</button>
@@ -3494,15 +3232,21 @@
             }
             if (!stats) {
                 return `
-                    <h3 class="aov-h">📚 历史文件发布周统计</h3>
-                    <div class="aov-card pdb-release-empty"><div class="muted">正在加载历史发布统计...</div></div>
+                    <div class="wp-dashboard-main pdb-release-empty" role="status">正在加载…</div>
                 `;
             }
             const rows = Array.isArray(stats.rows) ? stats.rows : [];
+            const groups = rows.map(row => [row, Array.isArray(row.files) ? row.files : []]);
+            groups.push([null, Array.isArray(stats.noDateFiles) ? stats.noDateFiles : []]);
+            const {months, depts} = this.getPlanDashboardFilters();
+            const {page, visible} = pageBoardGroups(groups, 'board-release-history', JSON.stringify([boardFileAccount(), months, depts]));
+            const weeks = visible.filter(([row]) => row);
+            const missingDateFiles = visible.find(([row]) => !row)?.[1] || [];
+            const openWeeks = new Set(Array.from(document.querySelectorAll('.wp-week-files[open][data-week]'), el => el.dataset.week));
             const generatedAt = stats.generatedAt ? new Date(stats.generatedAt) : null;
             const generatedLabel = generatedAt && !Number.isNaN(generatedAt.getTime())
                 ? `${generatedAt.getFullYear()}-${String(generatedAt.getMonth() + 1).padStart(2, '0')}-${String(generatedAt.getDate()).padStart(2, '0')} ${String(generatedAt.getHours()).padStart(2, '0')}:${String(generatedAt.getMinutes()).padStart(2, '0')}`
-                : '-';
+                : '';
             const fileRows = (files) => (Array.isArray(files) ? files : []).map(file => `
                 <tr>
                     <td class="pdb-release-date">${escapeHTML(file.date || '-')}</td>
@@ -3512,36 +3256,25 @@
                     <td title="${escapeHTML(file.module || '')}">${escapeHTML(file.module || '-')}</td>
                 </tr>
             `).join('');
-            const noDateRows = Array.isArray(stats.noDateFiles) && stats.noDateFiles.length ? `
+            const noDateRows = missingDateFiles.length ? `
                 <tr class="pdb-release-issue-row">
                     <td><span class="pdb-release-tag issue">日期缺失</span></td>
                     <td class="num issue">${stats.noDateFiles.length}</td>
-                    <td>
+                    <td><div class="wp-table-scroll">
                         <table class="pdb-release-file-table">
                             <thead><tr><th>日期</th><th>部门</th><th>层级</th><th>文件名称</th><th>业务模块</th></tr></thead>
-                            <tbody>${fileRows(stats.noDateFiles)}</tbody>
-                        </table>
+                            <tbody>${fileRows(missingDateFiles)}</tbody>
+                        </table></div>
                     </td>
                 </tr>
             ` : '';
-            return `
-                <h3 class="aov-h">📚 历史文件发布周统计<span class="aov-cnt">${Number(stats.totalPublished || 0)}份</span></h3>
-                <div class="aov-card pdb-release-history">
-                    <div class="pdb-release-summary">
-                        <div><strong>正式发布总数</strong><b>${Number(stats.totalPublished || 0)}</b></div>
-                        <div><strong>覆盖周数</strong><b>${Number(stats.weekCount || 0)}</b></div>
-                        <div><strong>未来日期</strong><b class="${Number(stats.futureCount || 0) ? 'issue' : ''}">${Number(stats.futureCount || 0)}</b></div>
-                        <div><strong>日期缺失</strong><b class="${Number(stats.noDateCount || 0) ? 'issue' : ''}">${Number(stats.noDateCount || 0)}</b></div>
-                        <button type="button" class="pdb-release-refresh" onclick="app.refreshPlanPublishedWeeklyStats()">刷新</button>
-                    </div>
-                    <div class="pdb-release-meta">数据源：服务器专项部门文件 · 统计口径：状态为“已发布”的流程文件 · 生成时间：${escapeHTML(generatedLabel)}</div>
-                    <div class="pdb-release-table-wrap">
-                        <table class="aov-tbl pdb-release-week-table">
+            const main = `<div class="pdb-release-history"><div class="pdb-release-table-wrap">
+                        <table class="wp-db-tbl pdb-release-week-table">
                             <thead>
                                 <tr><th style="width:180px;">周期间</th><th class="num" style="width:86px;">发布数</th><th>本周发布文件</th></tr>
                             </thead>
                             <tbody>
-                                ${rows.map(row => `
+                                ${weeks.map(([row, files]) => `
                                     <tr class="${row.isFuture ? 'pdb-release-future-row' : ''}">
                                         <td>
                                             <div class="pdb-release-week">${escapeHTML(row.weekLabel || `${row.weekStart || ''}~${row.weekEnd || ''}`)}</div>
@@ -3549,84 +3282,268 @@
                                         </td>
                                         <td class="num strong">${Number(row.count || 0)}</td>
                                         <td>
-                                            <table class="pdb-release-file-table">
+                                            <details class="wp-week-files" data-week="${escapeHTML(row.weekStart)}" ${openWeeks.has(row.weekStart) ? 'open' : ''}><summary aria-label="查看文件，${escapeHTML(row.weekLabel || [row.weekStart,row.weekEnd].filter(Boolean).join(' 至 '))}">查看文件</summary><div class="wp-table-scroll"><table class="pdb-release-file-table">
                                                 <thead><tr><th>发布日期</th><th>部门</th><th>层级</th><th>文件名称</th><th>业务模块</th></tr></thead>
-                                                <tbody>${fileRows(row.files)}</tbody>
-                                            </table>
+                                                <tbody>${fileRows(files)}</tbody>
+                                            </table></div></details>
                                         </td>
                                     </tr>
-                                `).join('') || '<tr><td colspan="3" class="muted" style="text-align:center;padding:24px;">暂无发布记录</td></tr>'}
+                                `).join('') || (!missingDateFiles.length ? '<tr><td colspan="3" class="muted" style="text-align:center;padding:24px;">暂无发布记录</td></tr>' : '')}
                                 ${noDateRows}
                             </tbody>
                         </table>
-                    </div>
-                </div>
-            `;
+                    </div>${FileViews.pageControl('board-release-history', page)}</div>`;
+            const side = `<div class="wp-release-facts"><h3>发布概况</h3>
+                <dl class="pdb-release-summary wp-metric-strip">
+                        <div><dt>专项已发布文件</dt><dd>${Number(stats.totalPublished || 0)}<small>份</small></dd></div>
+                        <div><dt>覆盖周数</dt><dd>${Number(stats.weekCount || 0)}<small>周</small></dd></div>
+                        <div><dt>未来日期</dt><dd class="${Number(stats.futureCount || 0) ? 'issue' : ''}">${Number(stats.futureCount || 0)}<small>份</small></dd></div>
+                        <div><dt>日期缺失</dt><dd class="${Number(stats.noDateCount || 0) ? 'issue' : ''}">${Number(stats.noDateCount || 0)}<small>份</small></dd></div>
+                    </dl>
+                <div class="wp-week-heading">${generatedLabel ? `<time datetime="${generatedAt.toISOString()}">更新于 ${escapeHTML(generatedLabel)}</time>` : ''}
+                    <button type="button" class="btn btn-outline pdb-release-refresh" onclick="app.refreshPlanPublishedWeeklyStats()">刷新</button></div></div>`;
+            return this.renderPlanDashboardSplit(main,side);
         },
 
-        renderPlanDashboardHtml() {
+        getPlanDashboardCharts(data) {
+            const pct = (value, total) => total ? Math.round(value * 100 / total) : 0;
+            const group = counts => Object.entries(counts).filter(([, value]) => value > 0);
+            const positions = data.deptRows.filter(row => row.total > 0).sort((a,b) => b.finishRate-a.finishRate || b.total-a.total || a.dept.localeCompare(b.dept,'zh-Hans-CN')).slice(0,14);
+            const progressColumns = ['计划','已完成','按时率','完成率'];
+            return [
+                { key:'trend', title:'月度完成与延误', kind:'trend', columns:['已完成','已延误'], unit:'项',
+                    note:`${data.monthRows[0]?.month || ''} 至 ${data.monthRows.at(-1)?.month || ''}`,
+                    rows:data.monthRows.map(row => [row.month,row.finished,row.delayed]) },
+                { key:'funnel', title:'各阶段执行进度', kind:'progress', columns:progressColumns, unit:'项 / %',
+                    rows:data.stageStats.map(row => [row.label,row.planned,row.done,pct(row.onTime,row.planned),pct(row.done,row.planned)]) },
+                { key:'status', title:'状态分布', kind:'distribution', columns:['计划'], unit:'项', rows:group(data.statusCount) },
+                { key:'dept', title:'部门完成率排行', kind:'ranking', columns:[...progressColumns,'已延误'], note:data.deptRows.length>14 ? '前 14 个部门' : '', unit:'项 / %',
+                    rows:positions.map(row => [row.dept,row.total,row.done,row.onTimeRate,row.finishRate,row.delayed]) },
+                { key:'priority', title:'优先级构成', kind:'composition', columns:['计划'], unit:'项', rows:group(data.priorityCount) }
+            ];
+        },
+
+        readPlanPriority(button) {
+            const chart = button.closest('.wp-db-chart-cell');
+            chart.querySelectorAll('[data-priority-entry]').forEach(row => row.setAttribute('aria-pressed',String(row === button)));
+            chart.querySelectorAll('.wp-priority-stack i').forEach(segment => {
+                segment.classList.toggle('wp-picked', segment.dataset.priority === button.dataset.priority);
+            });
+        },
+
+        renderPlanChartCard(chart) {
+            const hasValues = chart.rows.some(row => row.slice(1).some(Number));
+            const id = 'pdb-chart-' + chart.key;
+            let plot = '';
+            if (!hasValues) {
+                plot = `<div class="wp-chart-empty">${chart.kind === 'trend' ? '当前范围内没有完成或延误记录' : '当前范围内没有可绘制的数值'}</div>`;
+            } else if (chart.kind === 'composition') {
+                const sum = chart.rows.reduce((n,row) => n + row[1],0);
+                const segments = chart.rows.map(([label,n]) => `<i data-priority="${escapeHTML(label)}" style="flex:${n}"></i>`).join('');
+                const entries = chart.rows.map(([label,n]) => {
+                    const percent = Math.round(100*n/sum);
+                    return `<button type="button" data-priority-entry data-priority="${escapeHTML(label)}" aria-pressed="false" aria-label="${escapeHTML(label)}优先级，${n}项，占${percent}%" onclick="app.readPlanPriority(this)"><i></i><span>${escapeHTML(label)}</span><strong>${n} 项</strong><small>${percent}%</small></button>`;
+                }).join('');
+                plot = `<div class="wp-priority-plot" id="${id}"><div class="wp-priority-stack" aria-hidden="true">${segments}</div>${entries}</div>`;
+            } else {
+                const size = chart.kind === 'ranking' ? ` style="height:${Math.max(190,chart.rows.length*27)}px"` : '';
+                plot = `<div class="wp-db-chart-box"${size}><canvas id="${id}" role="img" aria-labelledby="${id}-title" aria-describedby="${id}-summary"></canvas></div>`;
+            }
+            return `<section class="wp-db-chart-cell wp-plot-${chart.kind}" aria-labelledby="${id}-title">
+                <div class="wp-db-chart-head"><h3 id="${id}-title">${escapeHTML(chart.title)}</h3>${chart.kind !== 'composition' ? `<span>${escapeHTML([chart.unit,chart.note].filter(Boolean).join(' · '))}</span>` : ''}</div>
+                ${plot}${chart.kind !== 'composition' ? `<output class="wp-chart-readout" role="status" aria-live="polite" id="${id}-readout" hidden></output>
+                <details class="wp-chart-data"><summary id="${id}-summary" aria-label="查看${escapeHTML(chart.title)}数据，共 ${chart.rows.length} 行">查看数据</summary>
+                    <div class="wp-table-scroll"><table class="wp-table"><thead><tr><th>${chart.kind === 'trend' ? '月份' : chart.key === 'dept' ? '部门' : '类别'}</th>${chart.columns.map(label => `<th>${label}</th>`).join('')}</tr></thead>
+                    <tbody>${chart.rows.map(([label,...values]) => `<tr><th scope="row">${escapeHTML(label)}</th>${values.map((value,index) => `<td>${value}${chart.columns[index].endsWith('率') ? '%' : ''}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${chart.columns.length+1}">暂无记录</td></tr>`}</tbody></table></div>
+                </details>` : ''}</section>`;
+        },
+
+        renderPlanTools(label, buttons) {
+            return `<details class="wp-list-tools" name="board-shell-menu"><summary class="board-gear" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}"><svg class="board-icon" aria-hidden="true"><use href="#bi-settings"/></svg></summary>
+                <div onclick="this.parentElement.open=false">${buttons}</div></details>`;
+        },
+
+        focusPlanFollowUp(key) {
+            this.planFollowUp = key;
+            this.planAgendaDay = '';
+            this.planAgendaMonth = '';
+            this.renderPlanDashboardPage(true);
+            document.querySelector(`[data-plan-follow="${key}"]`)?.focus({preventScroll:true});
+        },
+
+        setPlanDashboardPane(pane) {
+            const board = document.querySelector('.wp-dashboard');
+            if (!board) return;
+            board.dataset.pane = pane;
+            board.querySelector(pane === 'detail' ? '.wp-dashboard-back' : '.wp-dashboard-forward')?.focus({preventScroll:true});
+        },
+
+        planDashboardDetailLabel() {
+            return {work:'日历与进度',analysis:'状态与优先级',history:'发布概况'}[this.planDashboardTab || 'work'];
+        },
+
+        renderPlanDashboardSplit(main, side, classes = '') {
+            return `<section class="wp-dashboard-main ${classes}">${main}</section>
+                <aside class="wp-dashboard-side" id="wpDashboardInspector" aria-label="${this.planDashboardDetailLabel()}">
+                    <button type="button" class="wp-dashboard-back wp-link" onclick="app.setPlanDashboardPane('list')">‹ 返回列表</button>
+                    ${side}</aside>`;
+        },
+
+        selectPlanAgendaDate(value, monthOnly = false) {
+            const lastDay = this.planAgendaDay;
+            if (monthOnly) this.planAgendaMonth = value;
+            this.planAgendaDay = monthOnly || value === this.planAgendaDay ? '' : value;
+            this.renderPlanDashboardPage(true);
+            const calendar = document.querySelector('.wp-agenda-calendar');
+            if (!calendar) return;
+            const board = calendar.closest('.wp-dashboard');
+            if (!monthOnly && board.dataset.pane === 'detail' && board.querySelector('.wp-dashboard-back')?.getClientRects().length) {
+                this.setPlanDashboardPane('list');
+                return;
+            }
+            if (!calendar.getClientRects().length) {
+                board.querySelector('.wp-dashboard-forward')?.focus({preventScroll:true});
+                return;
+            }
+            const target = this.planAgendaDay || value || lastDay;
+            const focus = monthOnly ? calendar.querySelector('[data-calendar-month]:not(:disabled)')
+                : calendar.querySelector(`[data-agenda-day="${target}"]`);
+            (focus || calendar.querySelector('[data-agenda-day]') || calendar.querySelector('h3'))?.focus({preventScroll:true});
+        },
+
+        renderPlanAgendaCalendar(groups) {
+            const days = [...groups.keys()].filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day));
+            const months = [...new Set(days.map(day => day.slice(0,7)))].sort();
+            const month = months.includes(this.planAgendaMonth) ? this.planAgendaMonth : (days[0] || formatLocalDate(new Date())).slice(0,7);
+            const [year, m] = month.split('-').map(Number);
+            const weekday = (new Date(year,m-1,1).getDay()+6)%7;
+            const length = new Date(year,m,0).getDate();
+            const index = months.indexOf(month);
+            const arrow = (step, label) => {
+                const next = months[index+step];
+                return `<button type="button" data-calendar-month aria-label="${label}" ${next ? `onclick="app.selectPlanAgendaDate('${next}',true)"` : 'disabled'}>${step<0?'‹':'›'}</button>`;
+            };
+            const current = formatLocalDate(new Date());
+            const cells = Array.from({length},(_,i)=>{
+                const key = month+'-'+String(i+1).padStart(2,'0');
+                const count = groups.get(key)?.length || 0;
+                if (!count) return `<span${current===key?' class="wp-today"':''}>${i+1}</span>`;
+                return `<button type="button" data-agenda-day="${key}" aria-label="${key}，${count} 项计划" aria-pressed="${key===this.planAgendaDay}" class="${current===key?'wp-today':''}" onclick="app.selectPlanAgendaDate('${key}')">${i+1}</button>`;
+            }).join('');
+            return `<section class="wp-agenda-calendar" aria-label="按日期查看"><div class="wp-calendar-pane">
+                <header><h3>${year} 年 ${m} 月</h3><div>${arrow(-1,'上一个有计划的月份')}${arrow(1,'下一个有计划的月份')}</div></header>
+                <div class="wp-calendar-grid">${[...'一二三四五六日'].map(s=>`<b aria-hidden="true">${s}</b>`).join('')}${'<i aria-hidden="true"></i>'.repeat(weekday)}${cells}</div></div></section>`;
+        },
+
+        inspectQueuePlan(button) {
+            this._queuePlanId = button.dataset.planId;
+            const queue = button.closest('.wp-work-queue');
+            queue.querySelectorAll('.wp-queue-row').forEach(row => row.setAttribute('aria-pressed', String(row === button)));
+            this.openModal('planDetail', this._queuePlanId);
+        },
+
+        planAgendaPage(selected, name) {
+            const term = (this._planQueueSearch || '').trim().toLocaleLowerCase();
+            const matching = [];
+            for (const [day, rows] of this._planAgendaGroups) {
+                if (this.planAgendaDay && this.planAgendaDay !== day) continue;
+                const found = term ? rows.filter(({item, stages}) =>
+                    [item.fileName,item.dept,item.owner,stages.join('、'),item.status]
+                        .join(' ').toLocaleLowerCase().includes(term)) : rows;
+                if (found.length) matching.push([day, found]);
+            }
+            const {months, depts} = this.getPlanDashboardFilters();
+            const key = JSON.stringify([boardFileAccount(), selected, this.planAgendaDay, months, depts, term]);
+            const {page, visible} = pageBoardGroups(matching, "board-agenda", key);
+            const schedule = visible.map(([day,rows])=>{
+                const date = new Date(day+'T00:00:00');
+                const heading = Number.isNaN(+date) ? day : date.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long',year:'numeric'});
+                const dateLabel = Number.isNaN(+date) ? day : date.toLocaleDateString('zh-CN', {
+                    year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric',
+                    month:'long', day:'numeric'
+                }) + '（' + date.toLocaleDateString('zh-CN',{weekday:'short'}) + '）';
+                const r = rows[0].item;
+                const timing = selected==='overdue' ? `逾期 ${r.daysOver} 天` : selected==='due' ? (r.daysLeft ? `${r.daysLeft} 天后到期` : '今天到期') : '';
+                const entries = rows.map(({item:r,stages})=>{
+                    return `<li><button type="button" class="wp-queue-row wp-file" data-plan-id="${escapeHTML(r.id)}" aria-pressed="${String(r.id)===this._queuePlanId}" onclick="app.inspectQueuePlan(this)">
+                        <span class="wp-record-icon" aria-hidden="true"><svg class="board-icon"><use href="#bi-list"/></svg>${FileViews.glyph}</span>
+                        <span class="wp-queue-identity"><strong title="${escapeHTML(r.fileName)}">${escapeHTML(r.fileName)}</strong><small>${escapeHTML([r.dept,r.owner].filter(Boolean).join(' · '))}</small></span>
+                        <span class="wp-queue-stage" title="${escapeHTML(stages.join('、'))}">${escapeHTML(stages.join('、'))}</span>
+                        <span class="wp-status" data-state="${escapeHTML(r.status)}">${escapeHTML(r.status)}</span><span class="wp-chevron" aria-hidden="true"></span></button></li>`;
+                }).join('');
+                return `<section class="wp-agenda-day"><h4><time datetime="${escapeHTML(day)}" aria-label="${escapeHTML(heading)}" title="${escapeHTML(heading)}">${escapeHTML(dateLabel)}</time>${timing ? `<span class="wp-queue-date">${timing}</span>` : ''}</h4><ul class="wp-queue-rows" ${boardGridAttrs("board-agenda")}>${entries}</ul></section>`;
+            }).join('');
+            const empty = term ? '<p class="wp-queue-no-match wp-empty" role="status">没有匹配的跟进计划</p>'
+                : `<p class="wp-empty">当前范围没有${name}的计划</p>`;
+            return {schedule: schedule || empty, page};
+        },
+
+        refreshPlanAgendaPage(queue) {
+            const {schedule, page} = this.planAgendaPage(queue.dataset.queue, queue.dataset.queueName);
+            const list = queue.querySelector('#wp-follow-items');
+            list.innerHTML = schedule;
+            list.scrollTop = 0;
+            queue.querySelector('.board-file-density').outerHTML = boardColumnFooter("board-agenda", page);
+        },
+
+        searchPlanQueue(input) {
+            this._planQueueSearch = input.value;
+            this.refreshPlanAgendaPage(input.closest('.wp-work-queue'));
+        },
+
+        renderPlanFollowUp(data) {
+            const queues = {
+                overdue: {name:'已逾期', icon:'clock', rows:data.overdueRows},
+                due: {name:'本周到期', icon:'calendar', rows:data.dueThisWeekRows},
+                recent: {name:'最近完成', icon:'check', rows:data.recentDoneRows}
+            };
+            const selected = this.planFollowUp || Object.keys(queues).find(key=>queues[key].rows.length) || 'overdue';
+            const queue = queues[selected];
+            const byPlan = new Map();
+            for (const item of queue.rows) {
+                const key = String(item.id);
+                if (!byPlan.has(key)) byPlan.set(key,{item,stages:[]});
+                if (item.stage) byPlan.get(key).stages.push(item.stage);
+            }
+            const groups = new Map();
+            for (const entry of byPlan.values()) {
+                const r = entry.item;
+                const day = r.due ? this.formatPlanDate(r.due) : formatLocalDate(new Date(r.doneAt));
+                if (!groups.has(day)) groups.set(day,[]);
+                groups.get(day).push(entry);
+            }
+            if (!groups.has(this.planAgendaDay)) this.planAgendaDay = '';
+            const icons = {clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5v6l3.5 2"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4m8-4v4"/>',check:'<circle cx="12" cy="12" r="8.5"/><path d="m7.5 12 3 3 6-6"/>'};
+            const tabs = Object.entries(queues).map(([key,entry])=>{
+                const count = new Set(entry.rows.map(row=>String(row.id))).size;
+                return `<button type="button" data-plan-follow="${key}" aria-controls="wp-follow-items" aria-label="${entry.name}，${count} 份计划" aria-pressed="${selected===key}" onclick="app.focusPlanFollowUp('${key}')"><svg aria-hidden="true" viewBox="0 0 24 24">${icons[entry.icon]}</svg><span>${entry.name}</span><b>${count}</b></button>`;
+            }).join('');
+            this._planAgendaGroups = groups;
+            const {schedule, page} = this.planAgendaPage(selected, queue.name);
+            const k = data.kpi;
+            const completion = k.effectiveTotal ? Math.round(100*k.done/k.effectiveTotal) : null;
+            const main = `<div class="wp-work-queue" data-queue="${selected}" data-queue-name="${queue.name}">
+                <div class="wp-schedule-surface">
+                    <div class="wp-queue-tabs" role="group" aria-label="按跟进状态查看">${tabs}</div>
+                    <label class="wp-plan-search wp-queue-search"><svg class="board-icon" aria-hidden="true"><use href="#bi-search"/></svg><input type="search" placeholder="搜索当前日程" aria-label="搜索当前日程" value="${escapeHTML(this._planQueueSearch || '')}" oninput="app.searchPlanQueue(this)"></label>
+                    <header class="wp-work-head"><h3>${selected==='recent'?'完成日程':'到期日程'}</h3>${FileViews.control('board-agenda','日程文件视图')}${this.planAgendaDay?`<button class="wp-link" onclick="app.selectPlanAgendaDate('')">全部日期</button>`:''}</header>
+                    <div id="wp-follow-items">${schedule}</div>
+                    ${boardColumnFooter("board-agenda", page)}
+                </div></div>`;
+            const side = `<div class="wp-agenda-rail">${this.renderPlanAgendaCalendar(groups)}
+                <section class="wp-work-summary"><div class="wp-completion-number"><h3>执行进度</h3>
+                    <div class="wp-completion-meter" aria-hidden="true"><i style="width:${completion||0}%"></i></div>
+                    <strong aria-label="计划完成率 ${completion===null?'暂无数据':completion+'%'}">${completion ?? '—'}${completion!==null?'<small>%</small>':''}</strong></div><p>已完成 <b>${k.done}</b> / 有效计划 <b>${k.effectiveTotal}</b> 项</p>
+                    <dl>${[['全部计划',k.total,'项'],['进行中',k.inProgress,'项'],['已延误',k.delayed,'项'],['按时完成率',k.effectiveTotal?k.onTimeRate:'—',k.effectiveTotal?'%':''],['平均周期',k.avgCycleDays,'天']].map(([label,n,unit])=>`<div><dt>${label}</dt><dd>${n}<small>${unit}</small></dd></div>`).join('')}</dl></section></div>`;
+            return this.renderPlanDashboardSplit(main,side,'wp-agenda');
+        },
+
+        renderPlanDashboardHtml(sectionOnly = false) {
             const d = this.collectPlanDashboardData();
-            const k = d.kpi;
-            const fmtDate = (s) => { if (!s) return '-'; const dt = new Date(s); if (isNaN(dt)) return s; const p = n => String(n).padStart(2, '0'); return `${dt.getFullYear()}-${p(dt.getMonth() + 1)}-${p(dt.getDate())}`; };
-
-            const dueWeekHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">⏰ 本周到期<span class="aov-cnt">${d.dueThisWeekRows.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr><th>剩余</th><th>部门</th><th>文件</th><th>阶段</th></tr></thead>
-                            <tbody>${d.dueThisWeekRows.slice(0, 30).map(r => `
-                                <tr>
-                                    <td><span class="pdb-days-left">${r.daysLeft}天</span></td>
-                                    <td>${escapeHTML(r.dept)}</td>
-                                    <td title="${escapeHTML(r.fileName)}">${escapeHTML(r.fileName.length > 18 ? r.fileName.slice(0, 18) + '…' : r.fileName)}</td>
-                                    <td>${escapeHTML(r.stage)}</td>
-                                </tr>`).join('') || '<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">本周无到期 ✓</td></tr>'}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
-            const overdueHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">🛠 已逾期<span class="aov-cnt">${d.overdueRows.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr><th>逾期</th><th>部门</th><th>文件</th><th>阶段</th></tr></thead>
-                            <tbody>${d.overdueRows.slice(0, 30).map(r => `
-                                <tr>
-                                    <td><span class="pdb-days-over">${r.daysOver}天</span></td>
-                                    <td>${escapeHTML(r.dept)}</td>
-                                    <td title="${escapeHTML(r.fileName)}">${escapeHTML(r.fileName.length > 18 ? r.fileName.slice(0, 18) + '…' : r.fileName)}</td>
-                                    <td>${escapeHTML(r.stage)}</td>
-                                </tr>`).join('') || '<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">无逾期 🎉</td></tr>'}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
-            const recentHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">📅 最近完成<span class="aov-cnt">${d.recentDoneRows.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr><th>完成日</th><th>部门</th><th>文件</th><th>责任人</th></tr></thead>
-                            <tbody>${d.recentDoneRows.slice(0, 10).map(r => `
-                                <tr>
-                                    <td>${fmtDate(r.doneAt)}</td>
-                                    <td>${escapeHTML(r.dept)}</td>
-                                    <td title="${escapeHTML(r.fileName)}">${escapeHTML(r.fileName.length > 16 ? r.fileName.slice(0, 16) + '…' : r.fileName)}</td>
-                                    <td>${escapeHTML(r.owner)}</td>
-                                </tr>`).join('') || '<tr><td colspan="4" class="muted" style="text-align:center;padding:18px;">暂无完成记录</td></tr>'}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
             const deptTblHtml = `
-                <h3 class="aov-h">📋 各部门执行情况<span class="aov-cnt">${d.deptRows.length}</span></h3>
-                <div class="aov-card">
-                    <table class="aov-tbl">
+                <h3 class="wp-db-h">各部门执行情况</h3>
+                <div class="wp-db-card wp-dept-stats" tabindex="0" role="region" aria-label="各部门执行情况">
+                    <table class="wp-db-tbl">
                         <thead><tr><th>部门</th><th class="num">总计划</th><th class="num">已完成</th><th class="num">进行中</th><th class="num">已延误</th><th>按时率</th><th>完成率</th></tr></thead>
                         <tbody>${d.deptRows.map(r => `
                             <tr>
@@ -3635,275 +3552,212 @@
                                 <td class="num ok">${r.done}</td>
                                 <td class="num">${r.inProgress}</td>
                                 <td class="num ${r.delayed ? 'issue' : ''}">${r.delayed}</td>
-                                <td class="aov-rate-cell">${this.aovBarHtml(r.onTimeRate)}</td>
-                                <td class="aov-rate-cell">${this.aovBarHtml(r.finishRate)}</td>
+                                <td class="wp-db-rate-cell">${this.renderPlanRate(r.onTimeRate,'按时率')}</td>
+                                <td class="wp-db-rate-cell">${this.renderPlanRate(r.finishRate)}</td>
                             </tr>`).join('') || '<tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">暂无数据</td></tr>'}
                     </tbody></table>
                 </div>`;
 
+            let section;
+            if (this.planDashboardTab === 'analysis') {
+                const plots = this.getPlanDashboardCharts(d);
+                const distribution = chart => chart.kind === 'composition' || chart.kind === 'distribution';
+                const charts = subset => subset.map(chart => this.renderPlanChartCard(chart)).join('');
+                section = this.renderPlanDashboardSplit(
+                    `<div class="wp-db-charts">${charts(plots.filter(chart => !distribution(chart)))}</div>${deptTblHtml}`,
+                    `<div class="wp-analysis-distributions">${charts(plots.filter(distribution))}</div>`
+                );
+            } else if (this.planDashboardTab === 'history') {
+                section = this.renderPlanPublishedWeeklyStatsTable(this.planPublishedWeeklyStats);
+            } else {
+                section = this.renderPlanFollowUp(d);
+            }
+            if (sectionOnly) return section;
             const filters = this.getPlanDashboardFilters();
             const availableMonths = this.getPlanDashboardAvailableMonths();
             const allDeptsList = Array.isArray(this.data.depts) ? this.data.depts : [];
-            const monthSummary = filters.months.length ? `${filters.months.length} 个月` : '全部月份';
-            const deptSummary = filters.depts.length ? `${filters.depts.length} 个部门` : '全部部门';
+            const monthSummary = filters.months.length === 1 ? filters.months[0] : filters.months.length ? `${filters.months.length} 个月` : '全部月份';
+            const deptSummary = filters.depts.length === 1 ? filters.depts[0] : filters.depts.length ? `${filters.depts.length} 个部门` : '全部部门';
             const monthChips = availableMonths.map(m => {
                 const active = filters.months.includes(m);
                 const label = `${m.slice(0, 4)}年${m.slice(5)}月`;
-                return `<button type="button" class="pdb-chip ${active ? 'active' : ''}" onclick="app.togglePlanDashboardMonth('${escapeJSStr(m)}')">${escapeHTML(label)}</button>`;
+                return `<button type="button" aria-pressed="${active}" class="pdb-chip ${active ? 'active' : ''}" onclick="app.togglePlanDashboardMonth('${escapeHTML(escapeJSStr(m))}')">${escapeHTML(label)}</button>`;
             }).join('');
             const deptChips = allDeptsList.map(dept => {
                 const active = filters.depts.includes(dept);
-                return `<button type="button" class="pdb-chip ${active ? 'active' : ''}" onclick="app.togglePlanDashboardDept('${escapeJSStr(dept)}')">${escapeHTML(dept)}</button>`;
+                return `<button type="button" aria-pressed="${active}" class="pdb-chip ${active ? 'active' : ''}" onclick="app.togglePlanDashboardDept('${escapeHTML(escapeJSStr(dept))}')">${escapeHTML(dept)}</button>`;
             }).join('');
             const monthOpen = filters.openPopover === 'month' ? 'open' : '';
             const deptOpen = filters.openPopover === 'dept' ? 'open' : '';
             const filterBar = `
                 <div class="pdb-filter-bar">
-                    <details class="pdb-filter" ${monthOpen} ontoggle="app.setPlanDashboardPopover(this.open ? 'month' : null)">
-                        <summary><span class="pdb-filter-lbl">月份</span><strong>${escapeHTML(monthSummary)}</strong><i class="pdb-arrow">▾</i></summary>
+                    <details class="pdb-filter" ${monthOpen} name="plan-scope" ontoggle="app.setPlanDashboardPopover(this,'month')">
+                        <summary>${filters.months.length ? '<span class="pdb-filter-lbl">月份</span>' : ''}<strong>${escapeHTML(monthSummary)}</strong><i class="pdb-arrow">▾</i></summary>
                         <div class="pdb-popover">
                             <div class="pdb-pop-head">选择月份（可多选）<button type="button" onclick="event.preventDefault(); app.clearPlanDashboardMonths()">清空</button></div>
                             <div class="pdb-chips">${monthChips || '<span class="muted">无可用月份</span>'}</div>
                         </div>
                     </details>
-                    <details class="pdb-filter" ${deptOpen} ontoggle="app.setPlanDashboardPopover(this.open ? 'dept' : null)">
-                        <summary><span class="pdb-filter-lbl">部门</span><strong>${escapeHTML(deptSummary)}</strong><i class="pdb-arrow">▾</i></summary>
+                    <details class="pdb-filter" ${deptOpen} name="plan-scope" ontoggle="app.setPlanDashboardPopover(this,'dept')">
+                        <summary>${filters.depts.length ? '<span class="pdb-filter-lbl">部门</span>' : ''}<strong>${escapeHTML(deptSummary)}</strong><i class="pdb-arrow">▾</i></summary>
                         <div class="pdb-popover">
                             <div class="pdb-pop-head">选择部门（可多选）<button type="button" onclick="event.preventDefault(); app.clearPlanDashboardDepts()">清空</button></div>
                             <div class="pdb-chips">${deptChips}</div>
                         </div>
                     </details>
-                    ${(filters.months.length + filters.depts.length) ? `<button class="pdb-clear-all" onclick="app.clearPlanDashboardMonths(); app.clearPlanDashboardDepts()">清空全部</button>` : ''}
+                    ${(filters.months.length + filters.depts.length) ? `<button class="pdb-clear-all" onclick="app.clearPlanDashboardScope()">清空全部</button>` : ''}
                 </div>`;
 
             return `
-                <div class="aov-page" data-version="20260611-plan-dashboard-v2">
-                    <header class="aov-page-head">
-                        <div class="aov-page-title">
-                            <h2>📅 计划看板</h2>
-                            <span class="aov-scope">月度执行计划</span>
+                <div class="wp-db-page wp-dashboard" data-pane="list"><div class="wp-dashboard-frame">
+                    <header class="wp-db-page-head">
+                    <nav class="wp-tabs" aria-label="计划看板内容">
+                        ${[['work','跟进事项','跟进'],['analysis','执行分析','分析'],['history','发布周统计','周统计']].map(([key,label,short]) => `<button type="button" aria-label="${label}" aria-controls="planDashboardPanel" data-plan-tab="${key}" aria-pressed="${key === (this.planDashboardTab || 'work')}" onclick="app.setPlanDashboardTab('${key}')"><span data-full-label>${label}</span><span data-compact-label aria-hidden="true">${short}</span></button>`).join('')}
+                    </nav>
+                        <div class="wp-db-page-actions">
+                            ${this.renderPlanTools('计划看板工具', `<button type="button" onclick="app.openPlanCompletionReport()">完成报表</button><button type="button" onclick="app.showPlanView()">计划清单</button>`)}
                         </div>
-                        <div class="aov-page-actions">
-                            <button class="aov-export-btn" onclick="app.showPlanView()">📋 计划清单</button>
-                        </div>
+                        ${filterBar}
+                        <button type="button" class="wp-dashboard-forward wp-link" aria-controls="wpDashboardInspector" onclick="app.setPlanDashboardPane('detail')">${this.planDashboardDetailLabel()} ›</button>
                     </header>
-
-                    ${filterBar}
-
-                    <div class="aov-kpi-strip">
-                        <div class="aov-kpi" title="所有计划，含已取消"><div class="lbl">总计划</div><div class="val">${k.total}</div></div>
-                        <div class="aov-kpi" title="状态为已完成/已发文"><div class="lbl">已完成</div><div class="val ok">${k.done}</div></div>
-                        <div class="aov-kpi"><div class="lbl">进行中</div><div class="val">${k.inProgress}</div></div>
-                        <div class="aov-kpi" title="状态为已延误"><div class="lbl">已延误</div><div class="val issue">${k.delayed}</div></div>
-                        <div class="aov-kpi" title="按计划数去重 — ${k.dueThisWeekStages}个阶段涉及"><div class="lbl">本周到期</div><div class="val warn">${k.dueThisWeek}</div></div>
-                        <div class="aov-kpi" title="按计划数去重 — ${k.overdueStages}个阶段逾期"><div class="lbl">逾期计划</div><div class="val issue">${k.overdue}</div></div>
-                        <div class="aov-kpi" title="按时完成 / 有效计划（${k.onTimePlansDone}/${k.effectiveTotal}），已取消不算分母"><div class="lbl">按时完成率</div><div class="val rate">${k.onTimeRate}<em>%</em></div></div>
-                        <div class="aov-kpi" title="从 createdAt 到最后一个 actual"><div class="lbl">平均周期</div><div class="val">${k.avgCycleDays}<em>天</em></div></div>
-                    </div>
-
-                    <h3 class="aov-h">📊 数据分析</h3>
-                    <div class="aov-charts">
-                        <div class="aov-chart-cell aov-chart-w2"><div class="aov-chart-head">5 阶段总分柱图（灰=计划数，蓝=已完成，绿线=按时率%）</div><div class="aov-chart-box" style="height:320px"><canvas id="pdb-chart-funnel"></canvas></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">状态分布</div><div class="aov-chart-box"><canvas id="pdb-chart-status"></canvas></div></div>
-                        <div class="aov-chart-cell aov-chart-w2"><div class="aov-chart-head">各部门总分柱图（灰=应做，蓝=已完成，绿线=按时率%）</div><div class="aov-chart-box" style="height:340px"><canvas id="pdb-chart-dept"></canvas></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">优先级分布</div><div class="aov-chart-box"><canvas id="pdb-chart-priority"></canvas></div></div>
-                        <div class="aov-chart-cell aov-chart-w3"><div class="aov-chart-head">近 12 个月完成 / 延误趋势</div><div class="aov-chart-box"><canvas id="pdb-chart-trend"></canvas></div></div>
-                    </div>
-
-                    <h3 class="aov-h">🔧 工作面板</h3>
-                    <div class="aov-sec-grid">
-                        ${dueWeekHtml}
-                        ${overdueHtml}
-                        ${recentHtml}
-                    </div>
-
-                    ${this.renderPlanPublishedWeeklyStatsTable(this.planPublishedWeeklyStats)}
-
-                    ${deptTblHtml}
+                    <div class="wp-dashboard-panel" id="planDashboardPanel">${section}</div></div>
                 </div>`;
         },
 
         renderPlanDashboardCharts() {
-            const d = this.collectPlanDashboardData();
             const Chart = window.Chart;
-            if (!Chart) return;
-            ['pdb-chart-funnel', 'pdb-chart-status', 'pdb-chart-dept', 'pdb-chart-priority', 'pdb-chart-trend'].forEach(id => {
-                const c = Chart.getChart(id); if (c) c.destroy();
-            });
-            const baseFont = { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif', size: 11 };
-
-            // 1) 5 阶段：灰大柱(总=计划数) 内套 蓝窄柱(分=已完成) + 折线(按时率%)
-            const ctxFunnel = document.getElementById('pdb-chart-funnel')?.getContext('2d');
-            if (ctxFunnel) {
-                const planned = d.stageStats.map(s => s.planned);
-                const done = d.stageStats.map(s => s.done);
-                const onTimeRate = d.stageStats.map(s => s.planned ? Math.round((s.onTime / s.planned) * 100) : 0);
-                const finishRate = d.stageStats.map(s => s.planned ? Math.round((s.done / s.planned) * 100) : 0);
-                new Chart(ctxFunnel, {
-                    data: {
-                        labels: d.stageStats.map(s => s.label),
-                        datasets: [
-                            { type: 'bar', label: '计划数（总）', data: planned, backgroundColor: '#e5e7eb', borderRadius: 3, yAxisID: 'y', order: 3, grouped: false, barPercentage: 0.92, categoryPercentage: 0.85,
-                              datalabels: window.ChartDataLabels ? { anchor: 'end', align: 'end', offset: 2, color: '#595959', font: { size: 11, weight: '500' }, formatter: v => v } : undefined },
-                            { type: 'bar', label: '已完成（分）', data: done, backgroundColor: '#1677ff', borderRadius: 3, yAxisID: 'y', order: 2, grouped: false, barPercentage: 0.48, categoryPercentage: 0.85,
-                              datalabels: window.ChartDataLabels ? { anchor: 'center', align: 'center', color: '#fff', font: { size: 12, weight: '700' }, formatter: (v, ctx) => v > 0 ? `${v}\n${finishRate[ctx.dataIndex]}%` : '' } : undefined },
-                            { type: 'line', label: '按时率%', data: onTimeRate, borderColor: '#52c41a', backgroundColor: '#52c41a', borderWidth: 2.5, tension: 0.3, pointRadius: 4, yAxisID: 'rate', order: 0,
-                              datalabels: window.ChartDataLabels ? { display: false } : undefined },
-                        ]
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false,
-                        interaction: { mode: 'index', intersect: false },
-                        plugins: {
-                            legend: { position: 'top', labels: { font: baseFont, usePointStyle: true, boxWidth: 8 } },
-                            tooltip: {
-                                callbacks: {
-                                    label: (ctx) => {
-                                        const i = ctx.dataIndex;
-                                        if (ctx.dataset.label.startsWith('计划数')) return `计划数：${planned[i]}`;
-                                        if (ctx.dataset.label.startsWith('已完成')) return `已完成：${done[i]} (${finishRate[i]}%)`;
-                                        return `按时率：${onTimeRate[i]}%`;
-                                    }
-                                }
-                            },
+            const board = document.querySelector('.wp-dashboard');
+            if (!Chart || !board) return;
+            const style = getComputedStyle(board);
+            const font = { family: style.fontFamily, size: parseFloat(style.getPropertyValue('--wb-caption')) || 10 };
+            const muted = style.getPropertyValue('--wb-muted').trim();
+            const palette = { planned:'#d7dce1', done:'#4b775b', rate:'#537796', late:style.getPropertyValue('--wb-accent').trim(), warn:'#ad751f', neutral:'#8e97a4' };
+            const categoryColors = { '已完成':palette.done,'已发文':'#528c89','进行中':palette.rate,'已延误':palette.late,'未开始':'#adb5bc','已取消':'#757d85','其他':palette.warn,
+                '高':palette.late,'中':palette.warn,'普通':palette.rate,'低':'#769a83','未设':palette.neutral };
+            const grid = { color:'rgba(65,78,92,.10)', drawTicks:false };
+            const valueAxis = { beginAtZero:true, grace:'12%', border:{ display:false }, grid, ticks:{ precision:0, color:muted, font } };
+            for (const spec of this.getPlanDashboardCharts(this.collectPlanDashboardData())) {
+                if (spec.kind === 'composition') continue;
+                const canvas = document.getElementById('pdb-chart-' + spec.key);
+                if (!canvas) continue;
+                Chart.getChart(canvas)?.destroy();
+                const values = index => spec.rows.map(row => row[index]);
+                const short = (str, n) => [...String(str)].length > n ? [...String(str)].slice(0,n-1).join('')+'…' : str;
+                const crowded = canvas.parentElement.clientWidth < 480 && spec.rows.length > 7;
+                const detail = (row, i) => `${spec.columns[i]} ${row[i+1]}${spec.columns[i].endsWith('率') ? '%' : ''}`;
+                const config = {
+                    type:'bar', plugins:[planChartPointer], data:{labels:values(0),datasets:[]}, options:{
+                        responsive:true, maintainAspectRatio:false,
+                        animation:matchMedia('(prefers-reduced-motion: reduce)').matches ? false : {duration:240},
+                        interaction:{mode:'index',intersect:false},
+                        onClick:(_event, hits) => {
+                            if (!hits.length) return;
+                            const row = spec.rows[hits[0].index];
+                            const output = document.getElementById(canvas.id+'-readout');
+                            output.textContent = [row[0], ...spec.columns.map((_, i) => detail(row, i))].join(' · ');
+                            output.hidden = false;
                         },
-                        scales: {
-                            x: { ticks: { font: { ...baseFont, size: 13 } }, grid: { display: false } },
-                            y: { beginAtZero: true, position: 'left', title: { display: true, text: '数量', font: baseFont }, grid: { color: '#f0f0f0' }, ticks: { precision: 0, font: baseFont } },
-                            rate: { beginAtZero: true, max: 110, position: 'right', title: { display: true, text: '按时率 %', font: baseFont }, grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%', font: baseFont } },
-                        },
+                        plugins:{
+                            legend:{position:'bottom',labels:{font,color:muted,usePointStyle:true,pointStyle:'circle',boxWidth:7,boxHeight:7,padding:10}},
+                            tooltip:{titleFont:font,bodyFont:font,callbacks:{
+                                title:items => spec.rows[items[0].dataIndex][0],
+                                label:ctx => detail(spec.rows[ctx.dataIndex],ctx.datasetIndex)
+                            }},
+                            datalabels:{font,display:false}
+                        }
                     }
-                });
-            }
-
-            // 2) 状态分布
-            const ctxStatus = document.getElementById('pdb-chart-status')?.getContext('2d');
-            if (ctxStatus) {
-                const entries = Object.entries(d.statusCount).filter(([k, v]) => v > 0);
-                const colorMap = { '已完成': '#52c41a', '已发文': '#13c2c2', '进行中': '#1677ff', '已延误': '#ff4d4f', '未开始': '#bfbfbf', '已取消': '#8c8c8c', '其他': '#faad14' };
-                new Chart(ctxStatus, {
-                    type: 'doughnut',
-                    data: {
-                        labels: entries.map(e => e[0]),
-                        datasets: [{
-                            data: entries.map(e => e[1]),
-                            backgroundColor: entries.map(e => colorMap[e[0]] || '#bfbfbf'),
-                            borderWidth: 2, borderColor: '#fff',
-                        }]
-                    },
-                    options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right', labels: { font: baseFont } } } }
-                });
-            }
-
-            // 3) 部门：灰大柱(总=应做) 内套 蓝窄柱(分=已完成) + 折线(按时率%)
-            const ctxDept = document.getElementById('pdb-chart-dept')?.getContext('2d');
-            if (ctxDept) {
-                const top = d.deptRows.filter(r => r.total > 0).slice(0, 14);
-                const planned = top.map(r => r.total);
-                const done = top.map(r => r.done);
-                const onTimeRate = top.map(r => r.onTimeRate);
-                const finishRate = top.map(r => r.finishRate);
-                new Chart(ctxDept, {
-                    data: {
-                        labels: top.map(r => r.dept),
-                        datasets: [
-                            { type: 'bar', label: '应做（总）', data: planned, backgroundColor: '#e5e7eb', borderRadius: 3, yAxisID: 'y', order: 3, grouped: false, barPercentage: 0.92, categoryPercentage: 0.85,
-                              datalabels: window.ChartDataLabels ? { anchor: 'end', align: 'end', offset: 2, color: '#595959', font: { size: 11, weight: '500' }, formatter: v => v } : undefined },
-                            { type: 'bar', label: '已完成（分）', data: done, backgroundColor: '#1677ff', borderRadius: 3, yAxisID: 'y', order: 2, grouped: false, barPercentage: 0.48, categoryPercentage: 0.85,
-                              datalabels: window.ChartDataLabels ? { anchor: 'center', align: 'center', color: '#fff', font: { size: 11, weight: '700' }, formatter: (v, ctx) => v > 0 ? `${v}\n${finishRate[ctx.dataIndex]}%` : '' } : undefined },
-                            { type: 'line', label: '按时率%', data: onTimeRate, borderColor: '#52c41a', backgroundColor: '#52c41a', borderWidth: 2.5, tension: 0.3, pointRadius: 4, yAxisID: 'rate', order: 0,
-                              datalabels: window.ChartDataLabels ? { display: false } : undefined },
-                        ]
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false,
-                        interaction: { mode: 'index', intersect: false },
-                        plugins: {
-                            legend: { position: 'top', labels: { font: baseFont, usePointStyle: true, boxWidth: 8 } },
-                            tooltip: {
-                                callbacks: {
-                                    label: (ctx) => {
-                                        const i = ctx.dataIndex; const r = top[i];
-                                        if (ctx.dataset.label.startsWith('应做')) return `应做：${r.total}`;
-                                        if (ctx.dataset.label.startsWith('已完成')) return `已完成：${r.done} (${r.finishRate}%)`;
-                                        return `按时率：${r.onTimeRate}%  · 延误：${r.delayed}`;
-                                    }
-                                }
-                            },
-                        },
-                        scales: {
-                            x: { ticks: { font: baseFont, autoSkip: false, maxRotation: 30, minRotation: 30 }, grid: { display: false } },
-                            y: { beginAtZero: true, position: 'left', title: { display: true, text: '数量', font: baseFont }, grid: { color: '#f0f0f0' }, ticks: { precision: 0, font: baseFont } },
-                            rate: { beginAtZero: true, max: 110, position: 'right', title: { display: true, text: '按时率 %', font: baseFont }, grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%', font: baseFont } },
-                        },
+                };
+                const options = config.options;
+                if (spec.kind === 'distribution') {
+                    config.type='doughnut';
+                    options.cutout='75%';
+                    options.interaction={mode:'nearest',intersect:true};
+                    const total = values(1).reduce((sum,n) => sum+n,0);
+                    config.plugins.push({id:'planStatusTotal',afterDraw(chart) {
+                        const arc=chart.getDatasetMeta(0).data[0];
+                        if (!arc || arc.innerRadius<28) return;
+                        const ctx=chart.ctx;
+                        ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';
+                        ctx.fillStyle=style.color;ctx.font='600 '+style.getPropertyValue('--wb-heading').trim()+' '+font.family;
+                        ctx.fillText('共 '+total+' 项',arc.x,arc.y,Math.max(22,arc.innerRadius*1.7));ctx.restore();
+                    }});
+                    config.data.datasets=[{data:values(1),backgroundColor:values(0).map(label => categoryColors[label] || palette.neutral),borderColor:'#fff',borderWidth:2,
+                        datalabels:{display:ctx=>values(1)[ctx.dataIndex]/total>=.1,font,color:'#fff',formatter:value=>value}}];
+                } else if (spec.kind === 'ranking') {
+                    options.indexAxis='y';
+                    options.scales={
+                        y:{grid:{display:false},border:{display:false},ticks:{font,color:muted,callback(value){return short(this.getLabelForValue(value), crowded ? 6 : 10);}}},
+                        x:{...valueAxis,min:0,max:100,ticks:{color:muted,font,maxTicksLimit:5,callback:value=>value+'%'}}
+                    };
+                    options.plugins.legend.display=false;
+                    options.plugins.tooltip.callbacks.label=ctx => detail(spec.rows[ctx.dataIndex],3);
+                    options.plugins.tooltip.callbacks.afterLabel=ctx => `已完成 ${spec.rows[ctx.dataIndex][2]} / 总计划 ${spec.rows[ctx.dataIndex][1]}`;
+                    config.data.datasets=[{label:'完成率',data:values(4),backgroundColor:palette.done,borderRadius:6,maxBarThickness:13,minBarLength:1,
+                        datalabels:{display:true,anchor:'end',align:ctx=>values(4)[ctx.dataIndex]>83?'start':'end',color:ctx=>values(4)[ctx.dataIndex]>83?'#fff':muted,font,formatter:n=>n+'%'}}];
+                } else {
+                    options.scales={
+                        x:{border:{display:false},grid:{display:false},ticks:{color:muted,font,maxRotation:0,autoSkip:true, callback(value) {
+                            const label = this.getLabelForValue(value);
+                            return spec.kind === 'trend' ? label.slice(2) : short(label, crowded ? 4 : 7);
+                        }}},
+                        y:valueAxis
+                    };
+                    if (spec.kind === 'progress') {
+                        options.scales.rate={beginAtZero:true,max:100,position:'right',border:{display:false},grid:{display:false},ticks:{color:muted,font,maxTicksLimit:4,callback:v=>v+'%'}};
+                        const bar = (index,color) => ({type:'bar',label:spec.columns[index-1],data:values(index),backgroundColor:color,yAxisID:'y',borderRadius:3,
+                            maxBarThickness:32,datalabels:{display:!crowded,anchor:'end',align:'top',offset:1,font,color:muted,formatter:v=>v||''}});
+                        config.data.datasets=[bar(1,palette.planned),bar(2,palette.done),
+                            {type:'line',label:'按时率',data:values(3),yAxisID:'rate',borderColor:palette.rate,backgroundColor:palette.rate,
+                            pointRadius:3,borderWidth:2,tension:.15,order:-1}];
+                        options.plugins.tooltip.callbacks.afterBody=items => {
+                            const row=spec.rows[items[0].dataIndex];
+                            return spec.columns.slice(3).map((_,i)=>detail(row,i+3));
+                        };
+                    } else {
+                        config.type='line';
+                        config.data.datasets=[palette.done,palette.late].map((color,i)=>({
+                            label:spec.columns[i],data:values(i+1),borderColor:color,backgroundColor:color+'17',fill:true,pointBackgroundColor:color,pointRadius:3,borderWidth:2,tension:.15,
+                            datalabels:{display:ctx=>!crowded && ctx.dataset.data[ctx.dataIndex]>0,anchor:'end',align:i?'bottom':'top',font,color,formatter:v=>v}
+                        }));
                     }
-                });
-            }
-
-            // 4) 优先级饼图
-            const ctxPri = document.getElementById('pdb-chart-priority')?.getContext('2d');
-            if (ctxPri) {
-                const entries = Object.entries(d.priorityCount).filter(([k, v]) => v > 0);
-                const colorMap = { '高': '#ff4d4f', '中': '#faad14', '普通': '#1677ff', '低': '#a0d911', '未设': '#bfbfbf' };
-                new Chart(ctxPri, {
-                    type: 'doughnut',
-                    data: {
-                        labels: entries.map(e => e[0]),
-                        datasets: [{
-                            data: entries.map(e => e[1]),
-                            backgroundColor: entries.map(e => colorMap[e[0]] || '#bfbfbf'),
-                            borderWidth: 2, borderColor: '#fff',
-                        }]
-                    },
-                    options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'right', labels: { font: baseFont } } } }
-                });
-            }
-
-            // 5) 月度趋势
-            const ctxTrend = document.getElementById('pdb-chart-trend')?.getContext('2d');
-            if (ctxTrend) {
-                const rows = d.monthRows;
-                new Chart(ctxTrend, {
-                    type: 'line',
-                    data: {
-                        labels: rows.map(r => r.month),
-                        datasets: [
-                            { label: '本月完成', data: rows.map(r => r.finished), borderColor: '#52c41a', backgroundColor: 'rgba(82,196,26,.12)', tension: 0.3, fill: true, pointRadius: 3 },
-                            { label: '本月延误', data: rows.map(r => r.delayed), borderColor: '#ff4d4f', backgroundColor: 'rgba(255,77,79,.10)', tension: 0.3, fill: true, pointRadius: 3 },
-                        ]
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { position: 'top', labels: { font: baseFont } } },
-                        scales: { x: { ticks: { font: baseFont } }, y: { beginAtZero: true, ticks: { precision: 0, font: baseFont }, grid: { color: '#f0f0f0' } } },
-                    }
-                });
+                }
+                new Chart(canvas,config);
             }
         },
 
         openPlanCompletionReport() {
+            FileViews.resetPage('board-report-exceptions');
             const modal = document.getElementById('appModal');
             const title = document.getElementById('modalTitle');
             const body = document.getElementById('modalFormContainer');
             const footer = document.getElementById('modalFooter');
             if (!modal || !title || !body || !footer) return;
-            if (!this.currentPlanReportMode) this.currentPlanReportMode = 'all';
+            const scope = this.currentViewType === 'planDashboard'
+                ? this.getPlanDashboardFilters()
+                : { months: [this.currentPlanMonth].filter(Boolean), depts: [this.currentPlanDept].filter(Boolean) };
+            this.currentPlanReportMonths = scope.months.length ? [...scope.months] : this.getPlanReportAvailableMonths();
+            this.currentPlanReportDepts = [...scope.depts];
+            this.currentPlanReportMode = 'all';
+            this.currentPlanReportPendingMonths = null;
+            this.currentPlanReportPendingDepts = null;
             modal.classList.remove('guide-modal', 'org-settings-modal', 'org-transfer-modal');
             modal.classList.add('wide-modal', 'plan-report-wide-modal');
-            modal.style.height = '88vh';
+            modal.style.height = '';
             body.style.display = 'block';
             title.textContent = '计划完成报表';
-            footer.innerHTML = `<button class="btn btn-primary" onclick="document.getElementById('appModal').close(); app.reRenderCurrentView();">关闭</button>`;
+            footer.innerHTML = `<button class="btn btn-outline" onclick="document.getElementById('appModal').close()">关闭报表</button>`;
             modal.showModal();
             this.renderPlanCompletionReportBody();
         },
 
-        getFilteredPlans() {
+        getFilteredPlans(scope = this.getPlanListFilters()) {
+            const term = (this.planSearch || '').trim().toLocaleLowerCase();
             return (this.data.plans || []).filter(p => {
-                if (this.currentPlanMonth && this.getPlanMonth(p) !== this.currentPlanMonth) return false;
-                if (this.currentPlanDept && p.dept !== this.currentPlanDept) return false;
-                if (this.currentPlanStatus && this.getPlanStatus(p) !== this.currentPlanStatus) return false;
-                if (this.currentPlanPriority && this.getPlanPriority(p) !== this.currentPlanPriority) return false;
+                if (term && ![this.getPlanFileName(p),p.dept,this.getPlanOwner(p)].some(value => String(value || '').toLocaleLowerCase().includes(term))) return false;
+                if (scope.month && this.planValue(p, ['month','planMonth'], scope.month) !== scope.month) return false;
+                if (scope.dept && p.dept !== scope.dept) return false;
+                if (scope.status && this.getPlanStatus(p) !== scope.status) return false;
+                if (scope.priority && this.getPlanPriority(p) !== scope.priority) return false;
                 return true;
             }).sort((a, b) => String(a.dept || '').localeCompare(String(b.dept || ''), 'zh-Hans-CN'));
         },
@@ -3943,7 +3797,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         planId: plan.id,
-                        dept: plan.dept,
+                        dept: window.boardOrgNames.storageKey(plan.dept),
                         title: `月度文件计划提醒 - ${plan.dept || ''}`,
                         message: this.buildPlanReminderText(plan),
                         atMobiles,
@@ -3996,7 +3850,7 @@
                 const config = await res.json().catch(() => ({}));
                 if (!res.ok || config.ok === false) throw new Error(config.error || '读取钉钉配置失败');
                 const modal = document.getElementById('appModal');
-                modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal', 'audit-modal');
+                modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal');
                 modal.style.height = 'auto';
                 document.getElementById('modalTitle').textContent = '钉钉提醒配置';
                 document.getElementById('modalFormContainer').innerHTML = `
@@ -4010,15 +3864,15 @@
                     <div class="form-group">
                         <label class="form-label">钉钉机器人 Webhook</label>
                         <input class="form-input" id="dingWebhook" placeholder="${config.webhookConfigured ? '已配置，留空保持不变' : '请输入 Webhook'}">
-                        ${config.webhookPreview ? `<div style="font-size:12px;color:#64748b;">当前：${escapeHTML(config.webhookPreview)}</div>` : ''}
+                        ${config.webhookPreview ? `<div class="wp-help">当前：${escapeHTML(config.webhookPreview)}</div>` : ''}
                     </div>
                     <div class="form-group">
                         <label class="form-label">加签 Secret</label>
                         <input class="form-input" id="dingSecret" placeholder="${config.secretConfigured ? '已配置，留空保持不变' : '请输入 Secret'}">
                     </div>
                 `;
+                document.getElementById('modalFooter').innerHTML = `<button class="btn btn-outline" onclick="document.getElementById('appModal').close()">取消</button><button class="btn btn-primary" id="modalSubmitBtn">保存配置</button>`;
                 const submit = document.getElementById('modalSubmitBtn');
-                submit.textContent = '保存配置';
                 submit.onclick = async () => {
                     try {
                         const enabled = document.getElementById('dingEnabled').value === 'true';
@@ -4044,86 +3898,235 @@
             }
         },
 
-        renderPlanView() {
-            try {
-                const container = document.getElementById('mainContent');
-                const plans = this.getFilteredPlans();
-                const deptOptions = (this.data.depts || []).map(d => `<option value="${escapeHTML(d)}" ${this.currentPlanDept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('');
-                const statusOptions = ['未开始', '进行中', '已完成', '已延误', '已发文'].map(s => `<option value="${s}" ${this.currentPlanStatus === s ? 'selected' : ''}>${s}</option>`).join('');
-                const priorityOptions = ['高', '中', '普通', '低'].map(s => `<option value="${s}" ${this.currentPlanPriority === s ? 'selected' : ''}>${s}</option>`).join('');
-                const trainingStage = this.getPlanStageDefs().find(stage => stage.key === 'training');
-                const auditStage = this.getPlanStageDefs().find(stage => stage.key === 'audit');
-
-                const rows = plans.length ? plans.map(p => {
-                    const todoCount = this.getPlanTodoCount(p);
-                    const status = this.getPlanStatus(p);
-                    const priority = this.getPlanPriority(p);
-                    return `
-                        <tr>
-                            <td>${escapeHTML(p.dept || '-')}</td>
-                            <td>
-                                <div class="plan-file-name">${escapeHTML(this.getPlanFileName(p))}</div>
-                                <div class="plan-file-sub">${escapeHTML(this.planValue(p, ['reason', '梳理原因']))}</div>
-                            </td>
-                            <td>${escapeHTML(this.planValue(p, ['fileType'], '-'))}</td>
-                            <td>${escapeHTML(this.planValue(p, ['changeType'], '-'))}</td>
-                            <td>${escapeHTML(this.getPlanOwner(p))}</td>
-                            <td><span class="plan-priority">${escapeHTML(priority)}</span></td>
-                            <td>${this.renderPlanDatePair(p, ['draftDue', 'dateSipoc'], ['draftActual', 'actSipoc'])}</td>
-                            <td>${this.renderPlanDatePair(p, ['reviewDue', 'dateDoc'], ['reviewActual', 'actDoc'])}</td>
-                            <td>${this.renderPlanDatePair(p, ['releaseDue', 'datePub', 'dateFinal'], ['releaseActual', 'actPub', 'actFinal'])}</td>
-                            <td>${this.renderPlanDatePair(p, trainingStage.dueKeys, trainingStage.actualKeys)}</td>
-                            <td>${this.renderPlanDatePair(p, auditStage.dueKeys, auditStage.actualKeys)}</td>
-                            <td><span class="plan-status-pill">${escapeHTML(status)}</span></td>
-                            <td>${todoCount > 0 ? `<button class="plan-link-btn" onclick="app.jumpToOverviewTodo('${escapeJSStr(p.dept)}')">${todoCount} 项</button>` : '<span class="plan-ok">-</span>'}</td>
-                            <td class="plan-row-actions">
-                                <button class="btn btn-outline btn-small" onclick="app.sendPlanReminder('${escapeJSStr(p.id)}')">提醒</button>
-                                <button class="btn btn-outline btn-small" onclick="app.openModal('editPlan','${escapeJSStr(p.id)}')">编辑</button>
-                                <button class="btn btn-outline btn-small danger" onclick="app.deletePlan('${escapeJSStr(p.id)}')">删除</button>
-                            </td>
-                        </tr>
-                    `;
-                }).join('') : `<tr><td colspan="14" class="plan-empty">当前筛选条件下暂无计划。</td></tr>`;
-
-                container.innerHTML = `
-                    <section class="plan-dashboard">
-                        <div class="plan-board-head">
-                            <div class="plan-board-copy">
-                                <div class="plan-board-title">月度执行计划</div>
-                                <div class="plan-board-sub">按月份、部门、状态和优先级筛选，管理员可统一触发钉钉提醒。</div>
-                            </div>
-                            <div class="plan-toolbar-actions">
-                                <button class="btn btn-primary btn-small" onclick="app.showPlanDashboardView()">📊 计划看板</button>
-                                <button class="btn btn-outline btn-small" onclick="app.openDingTalkConfig()">钉钉配置</button>
-                                <button class="btn btn-outline btn-small" onclick="app.batchRemindPlans()">批量提醒</button>
-                                <button class="btn btn-primary btn-small" onclick="app.openModal('addPlan')">新建计划</button>
-                            </div>
-                        </div>
-                        <div class="plan-toolbar">
-                            <label class="plan-filter-field plan-filter-month"><span>月份</span><input type="month" class="form-input" value="${escapeHTML(this.currentPlanMonth)}" onchange="app.filterPlanMonth(this.value)"></label>
-                            <label class="plan-filter-field"><span>部门</span><select class="form-select" onchange="app.filterPlanDept(this.value)"><option value="">全部部门</option>${deptOptions}</select></label>
-                            <label class="plan-filter-field"><span>状态</span><select class="form-select" onchange="app.filterPlanStatus(this.value)"><option value="">全部状态</option>${statusOptions}</select></label>
-                            <label class="plan-filter-field"><span>优先级</span><select class="form-select" onchange="app.filterPlanPriority(this.value)"><option value="">全部优先级</option>${priorityOptions}</select></label>
-                        </div>
-                    <div class="plan-table-wrap">
-                        <table class="plan-table-modern">
-                                <thead><tr>
-                                    <th>部门</th><th>文件名称</th><th>类型</th><th>新建/修订</th><th>责任人</th><th>优先级</th>
-                                    <th>初稿</th><th>评审</th><th>发文</th><th>培训</th><th>可稽核</th><th>状态</th><th>待办</th><th>操作</th>
-                                </tr></thead>
-                                <tbody>${rows}</tbody>
-                            </table>
-                        </div>
-                    </section>
-                `;
-            } catch(e) { console.error("Render plan error", e); }
+        renderPlanDetails(plan, inspector = false) {
+            const facts = [
+                ['计划月份', this.getPlanMonth(plan)], ['责任部门', plan.dept], ['责任人', this.getPlanOwner(plan)],
+                ['文件类型', plan.fileType], ['新建 / 修订', plan.changeType], ['优先级', this.getPlanPriority(plan)]
+            ];
+            const notes = [
+                ['梳理原因', this.planValue(plan, ['reason', '梳理原因'])], ['现状 / 问题', this.planValue(plan, ['currentSituation','situation'])],
+                ['是否需体系协助', plan.needHelp], ['协助方式', plan.helpMethod], ['配套记录 / 表单状态', plan.recordStatus],
+                ['关联流程 / 系统', plan.relatedProcess], ['备注', this.planValue(plan, ['remark','Remark'])]
+            ].filter(([, value]) => value);
+            const fields = items => items.map(([key, value]) => `<div><dt>${escapeHTML(key)}</dt><dd>${escapeHTML(value || '—')}</dd></div>`).join('');
+            const stages = this.getPlanStageDefs().map(stage => {
+                const state = this.getPlanStageState(plan, stage);
+                const label = state.done ? '已完成' : state.overdue ? '已逾期' : state.hasDue ? '待完成' : '未排期';
+                if (inspector) {
+                    const due = state.hasDue ? this.formatPlanDate(state.dueRaw) : '';
+                    const actual = state.actualRaw ? this.formatPlanDate(state.actualRaw) : '';
+                    return `<li data-stage-state="${label}"><i aria-hidden="true"></i><div><strong>${stage.label}</strong><small>${due ? `<span>计划 <time>${escapeHTML(due)}</time></span>` : ''}${actual ? `<span>实际 <time>${escapeHTML(actual)}</time></span>` : ''}</small></div><span class="wp-status" data-state="${label}">${label}</span></li>`;
+                }
+                return `<tr><th scope="row">${stage.label}</th><td>${escapeHTML(this.formatPlanDate(state.dueRaw))}</td><td>${escapeHTML(this.formatPlanDate(state.actualRaw))}</td><td><span class="wp-status" data-state="${label}">${label}</span></td></tr>`;
+            }).join('');
+            const id = escapeHTML(escapeJSStr(plan.id));
+            const tools = this.isSpecialAdmin() ? this.renderPlanTools('当前计划工具', `<button type="button" onclick="app.openModal('editPlan','${id}')">编辑计划</button>
+                <button type="button" onclick="app.sendPlanReminder('${id}')">发送提醒</button><button type="button" class="wp-delete" onclick="app.deletePlan('${id}')">删除计划</button>`) : '';
+            const todos = inspector ? this.getPlanTodoCount(plan) : 0;
+            const todoLink = todos ? `<div><dt>部门待办</dt><dd><button type="button" class="wp-link" data-dept="${escapeHTML(plan.dept)}" onclick="app.jumpToOverviewTodo(this.dataset.dept)">${todos} 项 ›</button></dd></div>` : '';
+            const planName = escapeHTML(this.getPlanFileName(plan));
+            const profile = `<header class="wp-detail-title"><h3 title="${planName}">${planName}</h3><span class="wp-status" data-state="${escapeHTML(this.getPlanStatus(plan))}">${escapeHTML(this.getPlanStatus(plan))}</span>${tools}</header>
+                <dl class="wp-facts${inspector ? ' ev-facts' : ''}">${fields(facts)}${todoLink}</dl>`;
+            return `<div class="wp-detail">
+                ${inspector ? `<div class="wp-plan-profile">${profile}</div>` : profile}
+                <section><h4>节点进度</h4>${inspector ? `<ol class="wp-stage-sequence">${stages}</ol>` : `<div class="wp-table-scroll"><table class="wp-table"><thead><tr><th>节点</th><th>计划日期</th><th>实际日期</th><th>进展</th></tr></thead><tbody>${stages}</tbody></table></div>`}</section>
+                ${!inspector && notes.length ? `<section><h4>执行说明</h4><dl class="wp-notes">${fields(notes)}</dl></section>` : ''}
+            </div>`;
         },
-        
+
+        getPlanListFilters() {
+            return { month: this.currentPlanMonth || '', dept: this.currentPlanDept || '',
+                status: this.currentPlanStatus || '', priority: this.currentPlanPriority || '' };
+        },
+
+        applyPlanListFilters(form) {
+            const filters = form ? new FormData(form) : new FormData();
+            this.currentPlanMonth = filters.get('month') || '';
+            this.currentPlanDept = filters.get('dept') || '';
+            this.currentPlanStatus = filters.get('status') || '';
+            this.currentPlanPriority = filters.get('priority') || '';
+            this.renderPlanView();
+        },
+
+        renderPlanFilterFields(scope, compact = false) {
+            const select = (name, label, values) => `<label>${label}<select name="${name}" aria-label="${label}">
+                <option value="">全部</option>${values.map(v => `<option value="${escapeHTML(v)}" ${scope[name] === v ? 'selected' : ''}>${escapeHTML(v)}</option>`).join('')}</select></label>`;
+            return `${compact ? `<input type="hidden" name="month" value="${escapeHTML(scope.month)}">` : `<label>月份<input type="month" name="month" aria-label="月份" value="${escapeHTML(scope.month)}"></label>`}
+                ${select('dept', '部门', this.data.depts || [])}
+                ${select('status', '状态', ['未开始','进行中','已完成','已延误','已发文','已取消'])}
+                ${select('priority', '优先级', ['高','中','普通','低'])}`;
+        },
+
+        updatePlanFilterPreview(form) {
+            const filters = Object.fromEntries(new FormData(form));
+            const count = Object.values(filters).filter(Boolean).length;
+            form.querySelector('output').textContent = `${count} 项条件 · ${this.getFilteredPlans(filters).length} 条计划`;
+        },
+
+        ensurePlanSelection(plans) {
+            let selected = plans.find(plan => String(plan.id) === this._selectedPlanId);
+            if (!selected) {
+                selected = plans[0];
+                this._selectedPlanId = selected ? String(selected.id) : null;
+                this._planPane = 'list';
+            }
+            return selected;
+        },
+
+        renderPlanRows(plans) {
+            return plans.map(plan => {
+                const name = this.getPlanFileName(plan);
+                const status = this.getPlanStatus(plan);
+                const month = this.getPlanMonth(plan);
+                const next = this.getPlanStageDefs().find(stage => !this.isPlanStageDone(plan,stage));
+                const date = next && this.getPlanStageDate(plan,next.dueKeys);
+                const meta = [plan.dept,this.getPlanOwner(plan),!this.currentPlanMonth && month].filter(Boolean).join(' · ');
+                return `<li><button class="wp-record-row wp-file" type="button" aria-label="${escapeHTML(name)}"
+                        aria-pressed="${this._selectedPlanId === String(plan.id)}" aria-controls="wpPlanInspector" data-plan-id="${escapeHTML(plan.id)}" onclick="app.inspectPlanRecord(this.dataset.planId)">
+                    <span class="wp-record-icon" aria-hidden="true"><svg class="board-icon"><use href="#bi-list"/></svg>${FileViews.glyph}</span>
+                    <span class="wp-record-name"><strong title="${escapeHTML(name)}">${escapeHTML(name)}</strong><small title="${escapeHTML(meta)}">${escapeHTML(meta)}</small></span>
+                    <span class="wp-record-stage">${escapeHTML(next?.label || '已全部完成')}${date ? `<small>${escapeHTML(this.formatPlanDate(date))}</small>` : ''}</span>
+                    <span class="wp-status" data-state="${escapeHTML(status)}">${escapeHTML(status)}</span>
+                </button></li>`;
+            }).join('') || '<li class="wp-empty">当前条件下没有计划</li>';
+        },
+
+        renderPlanInspector(plan) {
+            if (!plan) return '';
+            return `<button type="button" class="wp-inspector-back wp-link" aria-label="返回清单" onclick="app.returnToPlanList()">‹ 返回清单</button>${this.renderPlanDetails(plan,true)}`;
+        },
+
+        inspectPlanRecord(id) {
+            const workspace = document.querySelector('.wp-list .board-record-workspace');
+            const plan = this.getFilteredPlans().find(item => String(item.id) === id);
+            if (!workspace || !plan) return;
+            this._selectedPlanId = id;
+            this._planPane = 'detail';
+            workspace.dataset.pane = 'detail';
+            for (const row of workspace.querySelectorAll('.wp-file')) row.setAttribute('aria-pressed', String(row.dataset.planId === id));
+            const inspector = workspace.querySelector('#wpPlanInspector');
+            inspector.innerHTML = this.renderPlanInspector(plan);
+            inspector.scrollTop = 0;
+            const back = inspector.querySelector('.wp-inspector-back');
+            if (back.offsetWidth) back.focus({ preventScroll:true });
+        },
+
+        returnToPlanList() {
+            const workspace = document.querySelector('.wp-list .board-record-workspace');
+            if (!workspace) return;
+            this._planPane = 'list';
+            workspace.dataset.pane = 'list';
+            workspace.querySelector('.wp-file[aria-pressed="true"]')?.focus({preventScroll:true});
+        },
+
+        stepPlanMonth(direction) {
+            const [year,month] = (this.currentPlanMonth || formatLocalDate(new Date()).slice(0,7)).split('-').map(Number);
+            this.currentPlanMonth = formatLocalDate(new Date(year,month-1+direction,1)).slice(0,7);
+            this.renderPlanView();
+            document.querySelector(`[data-step-month="${direction}"]`)?.focus({preventScroll:true});
+        },
+
+        focusPlanStatus(status) {
+            this.currentPlanStatus = this.currentPlanStatus === status ? '' : status;
+            this.renderPlanView();
+            document.querySelector(`[data-month-status="${CSS.escape(status)}"]`)?.focus({preventScroll:true});
+        },
+
+        renderMonthSegments(plans) {
+            const monthPlans = this.currentPlanStatus ? this.getFilteredPlans({...this.getPlanListFilters(),status:''}) : plans;
+            const counts = new Map();
+            for (const plan of monthPlans) {
+                const status = this.getPlanStatus(plan) || '未设';
+                counts.set(status,(counts.get(status) || 0) + 1);
+            }
+            const order = ['进行中','已延误','未开始','已完成','已发文','已取消'];
+            const statuses = new Set([...order,...counts.keys()]);
+            return [...statuses].filter(status => counts.has(status)).map(status => {
+                const count = counts.get(status);
+                const label = escapeHTML(status + ' · ' + count + ' 条计划');
+                return `<button type="button" data-month-status="${escapeHTML(status)}" style="flex-grow:${count}"
+                    aria-label="${label}" title="${label}" aria-pressed="${this.currentPlanStatus===status}" aria-controls="wpPlanRows"
+                    onclick="app.focusPlanStatus(this.dataset.monthStatus)"></button>`;
+            }).join('');
+        },
+
+        monthlyPlanPage(plans) {
+            const key = JSON.stringify([boardFileAccount(), this.getPlanListFilters(), this.planSearch || '']);
+            const page = FileViews.pageWindow("board-plan", plans.length, key);
+            const rows = plans.slice(page.start, page.end);
+            return {page, rows, selected: this.ensurePlanSelection(rows)};
+        },
+
+        searchPlanList(value) {
+            this.planSearch = value;
+            const plans = this.getFilteredPlans();
+            const {page, rows, selected} = this.monthlyPlanPage(plans);
+            const list = document.querySelector('.wp-list');
+            list.querySelector('.wp-plan-rows').innerHTML = this.renderPlanRows(rows);
+            list.querySelector('.wp-record-scroll').scrollTop = 0;
+            list.querySelector('.board-file-density').outerHTML = boardColumnFooter("board-plan", page);
+            list.querySelector('#wpPlanInspector').innerHTML = this.renderPlanInspector(selected);
+            list.querySelector('.board-record-workspace').dataset.pane = this._planPane || 'list';
+            list.querySelector('.wp-month-track').innerHTML = this.renderMonthSegments(plans);
+            list.querySelector('.wp-search-feedback').textContent = plans.length ? `找到 ${plans.length} 条计划` : '没有匹配的计划';
+        },
+
+        renderPlanView() {
+            const old = document.querySelector('.wp-list');
+            const scroll = old?.querySelector('.wp-record-scroll')?.scrollTop || 0;
+            const inspectorScroll = old?.querySelector('#wpPlanInspector')?.scrollTop || 0;
+            const plans = this.getFilteredPlans();
+            const previous = this._selectedPlanId;
+            const {page, rows, selected} = this.monthlyPlanPage(plans);
+            const filters = this.getPlanListFilters();
+            const applied = [filters.dept,filters.status,filters.priority].filter(Boolean);
+            const [year,month] = (filters.month || '').split('-');
+            const tools = this.renderPlanTools('计划工具', `${this.isSpecialAdmin() ? '<button type="button" onclick="app.openModal(\'addPlan\')">新建计划</button>' : ''}
+                <button type="button" onclick="app.showPlanDashboardView()">计划看板</button><button type="button" onclick="app.openPlanCompletionReport()">完成报表</button>
+                ${this.isSpecialAdmin() ? '<button type="button" onclick="app.batchRemindPlans()">批量提醒</button><button type="button" onclick="app.openDingTalkConfig()">提醒配置</button>' : ''}`);
+            document.getElementById('mainContent').innerHTML = `<section class="wp-list">
+                <div class="board-record-workspace wp-record-workspace" data-pane="${this._planPane || 'list'}">
+                    <section class="board-record-browser wp-record-browser" aria-label="计划清单">
+                        <div class="wp-register-toolbar">
+                            <div class="wp-register-controls"><header class="wp-record-heading"><div class="wp-month-heading">
+                            <button type="button" data-step-month="-1" aria-label="上个月" onclick="app.stepPlanMonth(-1)">‹</button>
+                            <div class="wp-month-title"><h3>${month ? `${year} 年 ${Number(month)} 月` : '全部月份'}</h3><input type="month" aria-label="选择计划月份" value="${escapeHTML(filters.month)}" onchange="app.currentPlanMonth=this.value;app.renderPlanView()"></div>
+                            <button type="button" data-step-month="1" aria-label="下个月" onclick="app.stepPlanMonth(1)">›</button></div>
+                            <div class="file-view-tools">${FileViews.control("board-plan","月度文件计划视图")}${tools}</div></header>
+                        <div class="wp-toolrow"><label class="wp-plan-search"><svg class="board-icon" aria-hidden="true"><use href="#bi-search"/></svg><input type="search" aria-label="搜索计划" placeholder="搜索文件、部门或责任人" value="${escapeHTML(this.planSearch || '')}" oninput="app.searchPlanList(this.value)"></label>
+                            <button class="wp-filter-trigger" type="button" aria-haspopup="dialog" onclick="app.openModal('planFilters')">筛选${applied.length ? `<b>${applied.length}</b>` : ''}</button></div></div>
+                        <div class="wp-month-track" role="group" aria-label="按状态筛选计划">${this.renderMonthSegments(plans)}</div>
+                        <output class="wp-search-feedback" aria-live="polite"></output>
+                        ${applied.length ? `<div class="wp-record-scope">${escapeHTML(applied.join(' · '))}<button type="button" class="wp-link" onclick="app.currentPlanDept=app.currentPlanStatus=app.currentPlanPriority='';app.renderPlanView()">清除筛选</button></div>` : ''}
+                        </div>
+                        <div class="wp-record-scroll"><ul class="wp-plan-rows" id="wpPlanRows" aria-label="计划记录" ${boardGridAttrs("board-plan")}>${this.renderPlanRows(rows)}</ul></div>
+                        ${boardColumnFooter("board-plan", page)}
+                    </section>
+                    <aside id="wpPlanInspector" aria-label="计划详情" class="board-record-inspector wp-record-inspector">${this.renderPlanInspector(selected)}</aside>
+                </div></section>`;
+            const list = document.querySelector('.wp-list');
+            FileViews.layout(list,"board-plan",".wp-plan-rows");
+            FileViews.bindPager(list, "board-plan", () => this.searchPlanList(this.planSearch || ''));
+            list.querySelector('.wp-record-scroll').scrollTop = scroll;
+            if (previous === this._selectedPlanId) list.querySelector('#wpPlanInspector').scrollTop = inspectorScroll;
+        },
+
         async deletePlan(id) {
-            customConfirm("确定要删除这条执行计划吗？", async () => {
+            customConfirm("删除计划", `确定删除「${this.data.plans.find(p => String(p.id) === String(id))?.fileName || '这条执行计划'}」吗？`, async () => {
                 try {
-                    this.data.plans = this.data.plans.filter(p => String(p.id) !== String(id));
-                    await this.save(); this.renderPlanView(); showToast("计划已删除");
+                    const previous = this.data.plans;
+                    const pending = previous.filter(p => String(p.id) !== String(id));
+                    this.data.plans = pending;
+                    if (await this.save() === false) {
+                        if (this.data.plans === pending) this.data.plans = previous;
+                        this.reRenderCurrentView();
+                        return;
+                    }
+                    const modal = document.getElementById('appModal');
+                    if (modal.open && modal.querySelector('.wp-detail')) modal.close();
+                    if (this.currentViewType === 'planDashboard') this.renderPlanDashboardPage();
+                    else this.renderPlanView();
+                    showToast("计划已删除");
                 } catch(e) { console.error(e); }
             });
         },
@@ -4135,84 +4138,43 @@
             else if (this.currentViewType === 'orgchart') this.renderOrgChartView();
         },
         
-        navigateToProcess(moduleId, processId) {
-            try {
-                const m = this.data.arch.find(a => String(a.id) === String(moduleId));
-                if (!m) return;
-                this.selectDept(m.dept);
-                setTimeout(() => {
-                    const targetId = processId !== 'null' && processId ? `process-${processId}` : `module-${moduleId}`;
-                    const el = document.getElementById(targetId);
-                    if (el) {
-                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        const originalBg = el.style.backgroundColor; const originalTransition = el.style.transition;
-                        el.style.transition = 'all 0.5s ease'; el.style.backgroundColor = '#fef08a'; el.style.transform = 'scale(1.02)'; el.style.boxShadow = '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)'; el.style.zIndex = '10';
-                        setTimeout(() => { el.style.backgroundColor = originalBg || ''; el.style.transform = ''; el.style.boxShadow = ''; el.style.zIndex = ''; setTimeout(() => { el.style.transition = originalTransition || ''; }, 500); }, 1500);
-                    }
-                }, 100); 
-            } catch (e) { console.error(e); }
-        },
-
-        zoomMindMap(delta) {
-            this.mindMapScale += delta;
-            if (this.mindMapScale < 0.2) this.mindMapScale = 0.2;
-            if (this.mindMapScale > 3) this.mindMapScale = 3;
-            document.getElementById('mindMapContainer').style.transform = `scale(${this.mindMapScale})`;
-        },
-        resetZoom() {
-            this.mindMapScale = 1; document.getElementById('mindMapContainer').style.transform = `scale(1)`;
-        },
-        handleWheel(e) {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                const delta = e.deltaY > 0 ? -0.1 : 0.1;
-                this.zoomMindMap(delta);
+        async navigateToProcess(moduleId, processId) {
+            const module = this.data.arch.find(item => String(item.id) === String(moduleId));
+            if (!module) return;
+            const previous = this.currentViewType === 'dept' && this.currentDept === module.dept ? this.captureStructureState() : null;
+            const hasProcess = processId != null && processId !== 'null';
+            const recordKey = JSON.stringify([String(module.id),hasProcess ? String(processId) : null]);
+            await this.selectDept(module.dept, { ...previous, recordKey, fileScope:recordKey, selected:module.id, pane:'detail', deptSection:'directory' });
+            if (this.currentViewType !== 'dept' || this.currentDept !== module.dept) return;
+            const target = document.getElementById(hasProcess ? `process-${processId}` : `module-${moduleId}`);
+            if (target) {
+                target.scrollIntoView({block:'nearest'});
+                target.focus({preventScroll:true});
             }
-        },
-        startDrag(e) {
-            if (e.target.closest('.oc-node')) return;
-            const wrapper = document.getElementById('mindMapWrapper');
-            this.isDragging = true; wrapper.style.cursor = 'grabbing';
-            this.startX = e.pageX - wrapper.offsetLeft; this.startY = e.pageY - wrapper.offsetTop;
-            this.scrollLeft = wrapper.scrollLeft; this.scrollTop = wrapper.scrollTop;
-        },
-        stopDrag() { this.isDragging = false; const wrapper = document.getElementById('mindMapWrapper'); if(wrapper) wrapper.style.cursor = 'grab'; },
-        doDrag(e) {
-            if (!this.isDragging) return; e.preventDefault();
-            const wrapper = document.getElementById('mindMapWrapper');
-            const x = e.pageX - wrapper.offsetLeft; const y = e.pageY - wrapper.offsetTop;
-            const walkX = (x - this.startX) * 1.5; const walkY = (y - this.startY) * 1.5;
-            wrapper.scrollLeft = this.scrollLeft - walkX; wrapper.scrollTop = this.scrollTop - walkY;
         },
 
         showMindMap() {
-            try {
-                const deptData = this.data.arch.filter(m => m.dept === this.currentDept);
-                let html = `<div class="org-chart"><ul><li>`;
-                html += `<div class="oc-node oc-root">🏢 ${escapeHTML(this.currentDept)}</div>`;
-                if (deptData.length > 0) {
-                    html += `<ul>`;
-                    deptData.forEach(m => {
-                        const hasSubs = Array.isArray(m.subs) && m.subs.length > 0;
-                        // 修复：传入 ID 时带上单引号
-                        html += `<li><div class="oc-node oc-l1" onclick="app.navigateToProcess('${m.id}', null); document.getElementById('mindMapModal').close();">📦 ${escapeHTML(m.l1)}</div>`;
-                        if (hasSubs) {
-                            html += `<ul class="vertical-stack">`;
-                            m.subs.forEach(s => {
-                                const dotColor = s.status === '已发布' ? '#10b981' : (s.status === '已定稿' ? '#3b82f6' : (s.status === '梳理中' ? '#f59e0b' : '#cbd5e1'));
-                                // 修复：传入 ID 时带上单引号
-                                html += `<li><div class="oc-node oc-l2" onclick="app.navigateToProcess('${m.id}', '${s.id}'); document.getElementById('mindMapModal').close();"><div style="background:${dotColor}; width:8px; height:8px; border-radius:50%; flex-shrink:0; margin-top:2px;"></div><span style="flex:1; text-align:left; font-size:12px;">${escapeHTML(s.l2)}</span><span style="color:#94a3b8; font-size:10px; margin-left:5px; flex-shrink:0;">[${escapeHTML(s.level)}]</span></div></li>`;
-                            });
-                            html += `</ul>`;
-                        }
-                        html += `</li>`;
-                    });
-                    html += `</ul>`;
-                }
-                html += `</li></ul></div>`;
-                document.getElementById('mindMapContainer').innerHTML = html;
-                this.resetZoom(); document.getElementById('mindMapModal').showModal();
-            } catch (e) { console.error(e); }
+            const modal = document.getElementById('mindMapModal');
+            if (modal.open) return;
+            const modules = (this.data.arch || []).filter(module => module.dept === this.currentDept);
+            document.getElementById('mindMapTools').innerHTML = this.contextActions('架构图工具', `
+                <output id="mindMapScaleLabel" aria-label="缩放比例"></output>
+                <button type="button" data-keep-open onclick="app._departmentMap.zoom(0.2)">放大</button>
+                <button type="button" data-keep-open onclick="app._departmentMap.zoom(-0.2)">缩小</button>
+                <button type="button" data-keep-open onclick="app._departmentMap.reset()">还原大小</button>
+                <button type="button" onclick="app._departmentMap.zoom(0)">适配全图</button>`, 'structure-modal-tools');
+            this._departmentMap?.dispose();
+            modal.showModal();
+            this._departmentMap = window.createDepartmentMap(document.getElementById('mindMapWrapper'), this.currentDept,
+                modules, node => {
+                    modal.close();
+                    this.navigateToProcess(node.mid, node.pid);
+                }, document.getElementById('mindMapScaleLabel'));
+            modal.onclose = () => {
+                if (modal.open) return;
+                this._departmentMap?.dispose();
+                this._departmentMap = null;
+            };
         },
 
         openPdfManager(moduleId, pId) { return this.openDccManager(moduleId, pId); },
@@ -4240,10 +4202,10 @@
             };
         },
 
-        normalizeDccFile(file, fallbackRole = 'pdf') {
+        normalizeDccFile(file, fallbackRole = 'pdf', fallbackId = 'legacy-main') {
             if (!file) return null;
             return {
-                id: file.id || file.fileId || `file-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                id: file.id || file.fileId || fallbackId,
                 fileId: file.fileId || '',
                 name: file.name || '未命名文件',
                 docNo: file.docNo || file.fileNo || '',
@@ -4251,21 +4213,12 @@
                 kind: file.kind || fallbackRole,
                 role: file.role || fallbackRole,
                 size: Number(file.size || 0),
-                date: file.date || file.uploadedAt || formatLocalDate(new Date()),
+                date: file.date || file.uploadedAt || '',
+                version: file.version || '',
+                status: file.currentStatus || file.lifecycleStatus || file.status || '',
                 data: file.data || '',
                 uploadedBy: file.uploadedBy || '',
             };
-        },
-
-        normalizeDccDocKey(value) {
-            return String(value || '')
-                .trim()
-                .toUpperCase()
-                .replace(/[＿_]/g, '-')
-                .replace(/[－–—]/g, '-')
-                .replace(/\s+/g, '')
-                .replace(/-?0[0-9]版$/i, '')
-                .replace(/-?V\d+(?:\.\d+)*$/i, '');
         },
 
         normalizeDccTitleKey(value) {
@@ -4280,24 +4233,19 @@
                 .replace(/\s+/g, '');
         },
 
-        getDccFileIdentity(file, mainFile = false) {
+        getDccFileIdentity(file) {
             if (!file) return '';
-            if (mainFile) {
-                const docKey = this.normalizeDccDocKey(file.docNo || file.fileNo || '');
-                if (docKey) return `doc:${docKey}`;
-                const titleKey = this.normalizeDccTitleKey(file.name || '');
-                if (titleKey) return `name:${titleKey}`;
-            }
             if (file.fileId) return `file:${file.fileId}`;
-            if (file.data) return `data:${String(file.data).slice(0, 300)}`;
+            if (file.data) return file.data;
+            if (file.id) return `id:${file.id}`;
             return `name:${this.normalizeDccTitleKey(file.name || '')}:${file.date || ''}:${file.role || file.kind || ''}`;
         },
 
-        uniqueDccFiles(files, mainFile = false) {
+        uniqueDccFiles(files) {
             const seen = new Set();
             const result = [];
             (Array.isArray(files) ? files : []).forEach((file) => {
-                const key = this.getDccFileIdentity(file, mainFile);
+                const key = this.getDccFileIdentity(file);
                 if (!key || seen.has(key)) return;
                 seen.add(key);
                 result.push(file);
@@ -4305,22 +4253,10 @@
             return result;
         },
 
-        getDccPackageIdentity(pkg) {
-            if (!pkg) return '';
-            const primary = this.getDccPackageFiles(pkg, 'mainFiles')[0] || {};
-            const docKey = this.normalizeDccDocKey(pkg.docNo || primary.docNo || primary.fileNo || '');
-            if (docKey) return `doc:${docKey}`;
-            if (primary.fileId || primary.id) return `file:${primary.fileId || primary.id}`;
-            const titleKey = this.normalizeDccTitleKey(pkg.title || primary.name || '');
-            if (titleKey) return `name:${titleKey}`;
-            const id = String(pkg.id || '').trim();
-            return id && id !== 'legacy-pdf' ? `pkg:${id}` : '';
-        },
-
         uniqueDccPackages(packages) {
             const map = new Map();
             (Array.isArray(packages) ? packages : []).forEach((pkg) => {
-                const key = this.getDccPackageIdentity(pkg);
+                const key = pkg?.id;
                 if (!key) return;
                 const existing = map.get(key);
                 if (!existing) {
@@ -4333,7 +4269,7 @@
                 target.mainFiles = this.uniqueDccFiles([
                     ...(target.mainFiles || []),
                     ...(previous.mainFiles || []),
-                ], true);
+                ]);
                 target.attachments = this.uniqueDccFiles([
                     ...(target.attachments || []),
                     ...(previous.attachments || []),
@@ -4348,27 +4284,27 @@
             return [...map.values()];
         },
 
-        normalizeDccPackage(item) {
+        normalizeDccPackage(item, index = 0) {
             const source = item && typeof item === 'object' ? item : {};
-            const mainFiles = this.uniqueDccFiles((Array.isArray(source.mainFiles) ? source.mainFiles : []).map(f => this.normalizeDccFile(f, 'pdf')).filter(Boolean), true);
-            const attachments = this.uniqueDccFiles((Array.isArray(source.attachments) ? source.attachments : []).map(f => this.normalizeDccFile(f, (f && (f.role || f.kind)) || 'form')).filter(Boolean));
-            const versionHistory = this.uniqueDccFiles((Array.isArray(source.versionHistory) ? source.versionHistory : []).map(f => this.normalizeDccFile(f, 'pdf')).filter(Boolean), true);
+            const id = source.id || 'legacy-package-' + index;
+            const files = (group,role) => this.uniqueDccFiles(this.getDccPackageFiles(source,group).map((file,offset) =>
+                this.normalizeDccFile(file,file.role || file.kind || role,id + '-' + group + '-' + offset)));
+            const mainFiles = files('mainFiles','pdf'), attachments = files('attachments','form'), versionHistory = files('versionHistory','pdf');
             if (!mainFiles.length && (source.fileId || source.data || source.name)) {
-                const fallbackFile = this.normalizeDccFile(source, source.role || source.kind || 'pdf');
-                if (fallbackFile) mainFiles.push(fallbackFile);
+                mainFiles.push(this.normalizeDccFile(source, source.role || source.kind || 'pdf',id+'-main'));
             }
             return {
-                id: source.id || `dcc-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                id,
                 title: source.title || source.name || mainFiles[0]?.name || 'DCC 文件库',
                 docNo: source.docNo || mainFiles[0]?.docNo || mainFiles[0]?.fileNo || '',
-                version: source.version || 'V1.0',
-                status: source.status || '已发布',
+                version: source.version || '',
+                status: source.status || '',
                 currentStatus: source.currentStatus || source.lifecycleStatus || '',
                 lifecycleStatus: source.lifecycleStatus || source.currentStatus || '',
                 effectiveDate: source.effectiveDate || source.createdAt || source.date || '',
                 reviewDate: source.reviewDate || '',
                 owner: source.owner || '',
-                uploadDate: source.uploadDate || source.uploadedAt || source.createdAt || source.date || '',
+                uploadDate: source.uploadDate || source.uploadedAt || mainFiles[0]?.date || source.createdAt || source.date || '',
                 createdAt: source.createdAt || source.date || '',
                 migratedFromLegacyPdf: !!source.migratedFromLegacyPdf,
                 legacy: !!source.legacy,
@@ -4380,17 +4316,6 @@
 
         getDccPackageFiles(pkg, field) {
             return Array.isArray(pkg?.[field]) ? pkg[field].filter(Boolean) : [];
-        },
-
-        dccStatusStyle(status) {
-            const map = {
-                '草稿': ['#64748b', '#f1f5f9'],
-                '审核中': ['#f59e0b', '#fff7ed'],
-                '已批准': ['#2563eb', '#eff6ff'],
-                '已发布': ['#16a34a', '#f0fdf4'],
-                '作废': ['#dc2626', '#fef2f2'],
-            };
-            return map[status] || map['已发布'];
         },
 
         dccRoleLabel(role) {
@@ -4405,13 +4330,12 @@
         },
 
         getDccReviewHint(pkg) {
-            if (!pkg.reviewDate) return { text: '未设置复审日', color: '#64748b' };
+            if (!pkg.reviewDate) return '未设置复审日';
             const today = getLocalDate(formatLocalDate(new Date()));
             const review = getLocalDate(pkg.reviewDate);
             const days = Math.ceil((review - today) / 86400000);
-            if (days < 0) return { text: `已超期 ${Math.abs(days)} 天`, color: '#dc2626' };
-            if (days <= 30) return { text: `${days} 天后复审`, color: '#f59e0b' };
-            return { text: `${days} 天后复审`, color: '#16a34a' };
+            if (days < 0) return `已超期 ${Math.abs(days)} 天`;
+            return `${days} 天后复审`;
         },
 
         ensureDccFiles(node) {
@@ -4451,40 +4375,45 @@
         getWritableDccPackage(node, pkgId) {
             if (!node) return null;
             if (pkgId === 'legacy-pdf') return this.createLegacyDccPackage(node);
-            const pkg = this.ensureDccFiles(node).find(item => String(item.id) === String(pkgId));
+            const packages = this.ensureDccFiles(node);
+            const index = packages.findIndex((item,i) => String(item.id || 'legacy-package-'+i) === String(pkgId));
+            const pkg = packages[index];
             if (!pkg) return null;
-            if (!Array.isArray(pkg.mainFiles)) pkg.mainFiles = [];
-            if (!Array.isArray(pkg.attachments)) pkg.attachments = [];
-            if (!Array.isArray(pkg.versionHistory)) pkg.versionHistory = [];
+            // On edit, give historical records the same identities used by the read-only browser.
+            const display = this.normalizeDccPackage(pkg,index);
+            pkg.id ||= display.id;
+            for (const field of ['mainFiles','attachments','versionHistory']) {
+                if (!Array.isArray(pkg[field]) || !pkg[field].length) pkg[field] = display[field];
+                pkg[field].forEach((file,i) => {
+                    if (file && !file.id) file.id = file.fileId || pkg.id+'-'+field+'-'+i;
+                });
+            }
             return pkg;
+        },
+
+        matchesLegacyDccFile(legacy,file) {
+            if (!legacy || !file) return false;
+            if (legacy.fileId) return file.fileId === legacy.fileId;
+            if (legacy.data) return file.data === legacy.data;
+            return !!legacy.name && String(file.name || '').trim().toLowerCase() === String(legacy.name).trim().toLowerCase();
         },
 
         getDccFilePackages(node) {
             if (!node) return [];
             const packages = this.uniqueDccPackages((Array.isArray(node.dccFiles) ? node.dccFiles : [])
-                .map(item => this.normalizeDccPackage(item))
+                .map((item,index) => this.normalizeDccPackage(item,index))
                 .filter(pkg => this.getDccPackageFiles(pkg, 'mainFiles').length || this.getDccPackageFiles(pkg, 'attachments').length));
 
-            const knownFileIds = new Set();
-            const knownData = new Set();
-            const knownNames = new Set();
-            packages.forEach(pkg => this.getDccPackageFiles(pkg, 'mainFiles').forEach(file => file.fileId && knownFileIds.add(file.fileId)));
-            packages.forEach(pkg => this.getDccPackageFiles(pkg, 'mainFiles').forEach(file => file.data && knownData.add(file.data)));
-            packages.forEach(pkg => this.getDccPackageFiles(pkg, 'mainFiles').forEach(file => file.name && knownNames.add(String(file.name).trim().toLowerCase())));
-            const legacyAlreadyShown = packages.some(pkg =>
-                this.getDccPackageFiles(pkg, 'mainFiles').some(file =>
-                    (node.pdf?.fileId && file.fileId === node.pdf.fileId) ||
-                    (!node.pdf?.fileId && node.pdf?.data && file.data === node.pdf.data) ||
-                    (node.pdf?.name && String(file.name || '').trim().toLowerCase() === String(node.pdf.name).trim().toLowerCase())
-                )
-            );
-            if (node.pdf && (node.pdf.fileId || node.pdf.data || node.pdf.name) && !legacyAlreadyShown && (!node.pdf.fileId || !knownFileIds.has(node.pdf.fileId)) && (!node.pdf.data || !knownData.has(node.pdf.data)) && (!node.pdf.name || !knownNames.has(String(node.pdf.name).trim().toLowerCase()))) {
+            const legacy = node.pdf;
+            if (!legacy || !(legacy.fileId || legacy.data || legacy.name)) return packages;
+            const duplicate = packages.some(pkg => pkg.mainFiles.some(file=>this.matchesLegacyDccFile(legacy,file)));
+            if (!duplicate) {
                 packages.unshift({
                     id: 'legacy-pdf',
                     title: node.pdf.name || '历史 PDF 文件',
-                    docNo: '',
-                    version: 'V1.0',
-                    status: '已发布',
+                    docNo: legacy.docNo || legacy.fileNo || '',
+                    version: legacy.version || '',
+                    status: legacy.status || '',
                     effectiveDate: node.pdf.date || '',
                     reviewDate: '',
                     createdAt: node.pdf.date || '',
@@ -4513,134 +4442,160 @@
 
         async openDccManager(moduleId, pId) {
             try {
+                FileViews.reset('board-package');
+                FileViews.resetPage('board-package');
+                this._expandedDccHistories = new Set();
                 this.currentPdfTarget = { moduleId, pId };
                 this._dccReadRecords = [];
                 this.renderDccManager();
-                document.getElementById('pdfManagerModal').showModal();
-                await this.refreshDccReads();
+                const manager = document.getElementById('pdfManagerModal');
+                const folder = document.getElementById('pdfFolderModal');
+                const returnToFolder = folder.open;
+                const browser = document.getElementById('fileBrowser');
+                const returnControl = browser?.querySelector('.ev-origin button');
+                const close = manager.querySelector('.modal-header button');
+                if (returnToFolder || this.currentViewType === 'files') {
+                    if (returnToFolder) folder.close();
+                    close.textContent = '返回文件详情';
+                    manager.addEventListener('close', () => {
+                        close.textContent = '关闭';
+                        if (returnToFolder) folder.showModal();
+                        returnControl?.focus({preventScroll:true});
+                    }, {once:true});
+                }
+                manager.showModal();
+                await this.refreshDccReads(false);
             } catch(e) { console.error(e); }
+        },
+
+        dccToolsMenu(label, controls, className = '') {
+            return `<details name="board-shell-menu" class="ev-menu ${className}"><summary class="board-gear" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#bi-settings"/></svg></summary><div class="ev-menu-body" onclick="if(event.target.closest('button')) app.closeDccTools(this.parentElement)">${controls}</div></details>`;
+        },
+
+        closeDccTools(menu) {
+            menu.open = false;
+            const trigger = menu.querySelector('summary');
+            const child = document.querySelector('#appModal[open],#confirmModal[open]');
+            if (child) {
+                child.addEventListener('close',()=>{if(trigger.isConnected) trigger.focus({preventScroll:true});},{once:true});
+            } else trigger.focus({preventScroll:true});
+        },
+
+        renderDccReads() {
+            const panel = document.getElementById('evReadResults');
+            if (!panel) return;
+            const records = this._dccReadRecords || [];
+            const reads = records.slice(0,20).map(item => `<tr>
+                <td>${escapeHTML(item.at || '—')}</td><td>${escapeHTML(item.displayName || item.username || '—')}</td>
+                <td>${escapeHTML(item.department || '—')}</td><td>${escapeHTML(item.fileName ? displayFileName(item.fileName) : '—')}</td></tr>`).join('');
+            panel.innerHTML = reads ? `<div class="ev-scroll"><table class="ev-table"><thead><tr><th>查阅时间</th><th>查阅人</th><th>部门</th><th>文件</th></tr></thead><tbody>${reads}</tbody></table></div>` : '<p class="ev-empty">暂无记录</p>';
+            for (const count of document.querySelectorAll('#pdfManagerContent [data-read-file]')) {
+                count.textContent = '查阅 '+this.getDccReadCount({id:count.dataset.readFile})+' 次';
+            }
+        },
+
+        toggleDccHistory(id) {
+            if (this._expandedDccHistories.has(id)) this._expandedDccHistories.delete(id);
+            else this._expandedDccHistories.add(id);
+            this.renderDccManager();
+            const content = document.getElementById('pdfManagerContent');
+            const summary = content.querySelector(`[data-history-toggle="${CSS.escape(id)}"]`);
+            (summary || content.querySelector('summary'))?.focus({preventScroll:true});
         },
 
         renderDccManager() {
             const node = this.getDccNode();
             const meta = this.getDccTargetMeta();
-            const canEdit = !!(
-                (window.__specialSessionUser && window.__specialSessionUser.role === 'admin') ||
-                (window.__currentUser && window.__currentUser.role === 'admin')
-            );
+            const canEdit = !window.__specialBoardReadOnly && this.isSpecialAdmin();
             const packages = this.getDccFilePackages(node);
-            const records = Array.isArray(this._dccReadRecords) ? this._dccReadRecords : [];
-            document.getElementById('pdfManagerTitle').textContent = `📚 DCC 文件库`;
-            document.getElementById('pdfManagerSubTitle').textContent = `${meta.processName || meta.moduleName || '当前节点'} · PDF / Excel / Word / 图片 / 流程图 / 查阅记录`;
+            const ownerNode = meta.processName || meta.moduleName;
+            const title = document.getElementById('pdfManagerTitle');
+            title.textContent = ownerNode ? ownerNode + ' · 文件包' : '节点文件包';
+            title.title = title.textContent;
+            const context = [meta.dept, meta.processName && meta.moduleName].filter(Boolean).join(' / ');
 
-            const fileRow = (file, pkg, index, typeLabel) => `
-                <div style="display:grid;grid-template-columns:36px 1fr auto auto;gap:10px;align-items:center;padding:10px 0;border-top:${index === 0 ? '0' : '1px solid #edf2f7'};">
-                    <div style="width:34px;height:34px;border-radius:11px;background:#eff6ff;color:#2563eb;display:flex;align-items:center;justify-content:center;font-weight:800;">${file.role === 'word' ? 'W' : file.role === 'image' ? '图' : file.role === 'flowchart' ? '流' : file.role === 'form' ? '表' : 'P'}</div>
-                    <div style="min-width:0;">
-                        <div style="font-weight:700;color:#1f2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(file.name)}</div>
-                        <div style="font-size:12px;color:#94a3b8;">${escapeHTML(typeLabel)} · ${escapeHTML(file.date || '')} · 查阅 ${this.getDccReadCount(file)} 次</div>
+            const fileRow = (file, pkg, label, mergedTitle = false, combinedDate = false) => `
+                <div class="ev-file-row">
+                    ${this.dccLedgerFileIcon(file.name)}${FileViews.glyph}
+                    <div class="ev-file-info"><strong${mergedTitle ? ' class="ev-merged-name"' : ''}>${escapeHTML(displayFileName(file.name))}</strong>
+                        <small class="ev-file-context">${label ? `<span>${escapeHTML(label)}</span>` : ''}<span data-read-file="${escapeHTML(file.fileId || file.id || '')}">查阅 ${this.getDccReadCount(file)} 次</span>${file.date && !combinedDate ? `<time>上传 ${escapeHTML(file.date)}</time>` : ''}</small></div>
+                    <div class="ev-actions">
+                        ${file.fileId || file.data ? `<button class="ev-link ev-read-file" onclick="app.viewDccFile('${escapeJSStr(pkg.id)}','${escapeJSStr(file.id)}')">查阅</button>` : '<small>暂无原文件</small>'}
                     </div>
-                    <button class="btn btn-outline btn-small" onclick="app.viewDccFile('${escapeJSStr(pkg.id)}','${escapeJSStr(file.id)}')">查阅</button>
-                    ${canEdit && !pkg.legacy ? `<button class="btn btn-outline btn-small" style="color:var(--danger);border-color:rgba(239,68,68,.35);" onclick="app.deleteDccFile('${escapeJSStr(pkg.id)}','${escapeJSStr(file.id)}')">删除</button>` : ''}
-                </div>
-            `;
-
-            let html = `
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
-                    <div style="color:#64748b;">当前节点共 <b style="color:#0f172a;">${packages.length}</b> 份 PDF，<b style="color:#0f172a;">${this.countDccFiles(node)}</b> 个文件对象。</div>
-                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                      <button class="btn btn-outline btn-small" onclick="app.exportDccLedger()">导出 DCC 台账</button>
-                      ${canEdit ? `<button class="btn btn-primary" onclick="app.openDccUpload('pdf')">+ 新增 PDF 文件</button>` : `<span style="font-size:12px;color:#f59e0b;font-weight:700;">只读查看，仅管理员可上传或删除</span>`}
+                </div>`;
+            const groups = packages.map(pkg => ({
+                pkg, mainFiles:this.getDccPackageFiles(pkg,'mainFiles'),
+                history:this.getDccPackageFiles(pkg,'versionHistory'),
+                attachments:this.getDccPackageFiles(pkg,'attachments'),
+                expanded:this._expandedDccHistories?.has(String(pkg.id))
+            }));
+            const total = groups.reduce((n,g) => n + g.mainFiles.length + g.attachments.length +
+                (g.expanded ? g.history.length : 0), 0);
+            const page = FileViews.pageWindow('board-package', total, JSON.stringify(this.currentPdfTarget));
+            let offset = 0;
+            const slice = files => {
+                const start = offset;
+                offset += files.length;
+                return files.slice(Math.max(0, page.start-start), Math.max(0, page.end-start));
+            };
+            const cards = groups.map(({pkg,mainFiles,history,attachments,expanded}) => {
+                const mainPage = slice(mainFiles);
+                const historyAnchor = Math.min(offset, total - 1);
+                const historyPage = expanded ? slice(history) : [];
+                const attachmentPage = slice(attachments);
+                const historyToggle = history.length && (historyPage.length ||
+                    (!expanded && (!total || (historyAnchor >= page.start && historyAnchor < page.end))));
+                const emptyGroup = !mainFiles.length && !history.length && !attachments.length;
+                if (!mainPage.length && !attachmentPage.length && !historyToggle &&
+                    !(emptyGroup && (!total || (historyAnchor >= page.start && historyAnchor < page.end)))) return '';
+                const current = mainFiles[0];
+                const primaryName = String(current?.name || '').trim();
+                const mergedTitle = !!primaryName && displayFileName(primaryName) === displayFileName(pkg.title);
+                const combinedDate = mergedTitle && current.date === pkg.effectiveDate && current.date === pkg.uploadDate;
+                const review = this.getDccReviewHint(pkg);
+                const id = escapeJSStr(pkg.id);
+                const packageMenu = canEdit ? this.dccToolsMenu('管理文件包',`
+                    <button type="button" onclick="app.editDccPackageMeta('${id}')">编辑元数据</button>
+                    <button type="button" onclick="app.openDccUpload('replacePdf','${id}')">升版 / 替换</button>
+                    <label class="ev-add-attachment"><select aria-label="添加附件" onchange="if(this.value){this.closest('details').open=false;app.openDccUpload(this.value,'${id}');this.selectedIndex=0;}"><option value="">添加附件</option>${Object.entries({form:'Excel',word:'Word',image:'图片',flowchart:'流程图'}).map(([role,label])=>`<option value="${role}">${label}</option>`).join('')}</select></label>
+                    ${!pkg.legacy ? `<details class="ev-remove-files"><summary>移除文件</summary>${[...this.getDccPackageFiles(pkg,'mainFiles'),...history,...attachments].map(file=>`<button type="button" class="ev-danger" onclick="app.deleteDccFile('${id}','${escapeJSStr(file.id)}')">${escapeHTML(displayFileName(file.name))}</button>`).join('')}</details>
+                    <button type="button" class="ev-danger" onclick="app.deleteDccPackage('${id}')">删除文件包</button>` : ''}`) : '';
+                return `<article class="ev-package">
+                    <header class="ev-section-head">
+                        <div class="ev-package-heading"><h4>${escapeHTML(displayFileName(mergedTitle ? primaryName : pkg.title))}</h4>
+                            ${pkg.docNo ? `<span class="ev-code">${escapeHTML(pkg.docNo)}</span>` : ''}
+                            <span class="ev-version">${escapeHTML(pkg.version || '未标版本')}</span>
+                            <span class="ev-status">${escapeHTML(pkg.status)}</span>
+                        </div>${packageMenu}</header>
+                    <div class="ev-package-meta">
+                        <span class="ev-package-date">${pkg.effectiveDate ? `${combinedDate ? '生效及上传' : '生效'} ${escapeHTML(pkg.effectiveDate)}` : '未设置生效日'}</span>
+                        <span>${escapeHTML(review)}</span>
                     </div>
-                </div>
-            `;
-
-            if (packages.length === 0) {
-                html += `
-                    <div style="padding:34px;text-align:center;border:1px dashed #cbd5e1;border-radius:16px;background:#f8fafc;color:#64748b;">
-                        <div style="font-size:34px;margin-bottom:8px;">📭</div>
-                        <div style="font-weight:700;color:#334155;margin-bottom:4px;">还没有 DCC 文件</div>
-                        <div>可先新增一份 PDF 文件，再在该文件下挂 Excel、Word、图片或流程图。</div>
+                    <div class="ev-package-body" ${boardGridAttrs("board-package")}>${mainPage.map(file => fileRow(file,pkg,file === current && mergedTitle ? '' : '主文件',file === current && mergedTitle,file === current && combinedDate)).join('') || (!mainFiles.length ? '<p class="ev-empty">暂无主文件</p>' : '')}
+                        ${historyToggle ? `<details class="ev-disclosure" ${expanded ? 'open' : ''} ${boardGridAttrs("board-package")}><summary data-history-toggle="${escapeHTML(pkg.id)}" onclick="event.preventDefault();app.toggleDccHistory(this.dataset.historyToggle)">历史版本（${history.length}）</summary>${historyPage.map(file => fileRow(file, pkg, '')).join('')}</details>` : ''}
+                        ${attachmentPage.length || !attachments.length ? `<div class="ev-section-head ev-attachments-head">${attachments.length ? `<h5>附件（${attachments.length}）</h5>` : '<span>暂无附件</span>'}</div>` : ''}
+                        ${attachmentPage.map(file => fileRow(file, pkg, this.dccRoleLabel(file.role))).join('')}
                     </div>
-                `;
-            } else {
-                html += `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;">`;
-                html += packages.map(rawPkg => {
-                    const pkg = this.normalizeDccPackage(rawPkg);
-                    const mainFiles = this.getDccPackageFiles(pkg, 'mainFiles');
-                    const attachments = this.getDccPackageFiles(pkg, 'attachments');
-                    const versionHistory = this.getDccPackageFiles(pkg, 'versionHistory');
-                    const statusStyle = this.dccStatusStyle(pkg.status);
-                    const reviewHint = this.getDccReviewHint(pkg);
-                    const primaryFile = mainFiles[0];
-                    return `
-                    <section style="border:1px solid #e5e7eb;border-radius:20px;background:#fff;overflow:hidden;box-shadow:0 18px 45px rgba(15,23,42,.07);">
-                        <div style="padding:16px 18px;background:linear-gradient(135deg,#f8fafc,#ffffff);border-bottom:1px solid #eef2f7;">
-                            <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;">
-                                <div style="min-width:0;">
-                                    <div style="font-size:16px;font-weight:900;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(pkg.title)}</div>
-                                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px;color:#64748b;">
-                                        <span style="padding:4px 9px;border-radius:999px;background:${statusStyle[1]};color:${statusStyle[0]};font-weight:800;">${escapeHTML(pkg.status)}</span>
-                                        <span>${escapeHTML(pkg.version || 'V1.0')}</span>
-                                        <span>${escapeHTML(pkg.effectiveDate || pkg.createdAt || '未设置生效日')}</span>
-                                        <span style="color:${reviewHint.color};font-weight:800;">${escapeHTML(reviewHint.text)}</span>
-                                    </div>
-                                </div>
-                                <div style="display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end;">
-                                    ${primaryFile ? `<button class="btn btn-primary btn-small" onclick="app.viewDccFile('${escapeJSStr(pkg.id)}','${escapeJSStr(primaryFile.id)}')">查阅PDF</button>` : ''}
-                                    ${canEdit ? `<button class="btn btn-outline btn-small" onclick="app.editDccPackageMeta('${escapeJSStr(pkg.id)}')">元数据</button>` : ''}
-                                </div>
-                            </div>
-                        </div>
-                        <div style="padding:14px 18px;">
-                            <div style="font-size:12px;font-weight:900;color:#64748b;margin-bottom:6px;">当前文件</div>
-                            ${primaryFile ? fileRow(primaryFile, pkg, 0, '当前版本') : '<div style="color:#94a3b8;padding:8px 0;">暂无当前版本</div>'}
-                            ${versionHistory.length ? `<details style="margin-top:8px;"><summary style="cursor:pointer;color:#64748b;font-size:12px;font-weight:800;">历史版本 ${versionHistory.length}</summary>${versionHistory.map((file, i) => fileRow(file, pkg, i, '历史 PDF')).join('')}</details>` : ''}
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 6px;">
-                                <div style="font-size:12px;font-weight:900;color:#64748b;">下挂附件</div>
-                                ${canEdit ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-                                    <button class="btn btn-outline btn-small" onclick="app.openDccUpload('form','${escapeJSStr(pkg.id)}')">+ Excel</button>
-                                    <button class="btn btn-outline btn-small" onclick="app.openDccUpload('word','${escapeJSStr(pkg.id)}')">+ Word</button>
-                                    <button class="btn btn-outline btn-small" onclick="app.openDccUpload('image','${escapeJSStr(pkg.id)}')">+ 图片</button>
-                                    <button class="btn btn-outline btn-small" onclick="app.openDccUpload('flowchart','${escapeJSStr(pkg.id)}')">+ 流程图</button>
-                                </div>` : ''}
-                            </div>
-                            ${attachments.length ? attachments.map((file, i) => fileRow(file, pkg, i, this.dccRoleLabel(file.role))).join('') : '<div style="color:#94a3b8;padding:10px;border:1px dashed #dbe3ef;border-radius:12px;background:#f8fafc;">暂无附件</div>'}
-                        </div>
-                        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px 18px;border-top:1px solid #eef2f7;background:#fbfdff;">
-                            <div style="font-size:12px;color:#94a3b8;">查阅 ${primaryFile ? this.getDccReadCount(primaryFile) : 0} 次 · 附件 ${attachments.length} 个</div>
-                            ${canEdit ? `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-                                <button class="btn btn-outline btn-small" onclick="app.openDccUpload('replacePdf','${escapeJSStr(pkg.id)}')">升版/替换</button>
-                                ${!pkg.legacy ? `<button class="btn btn-outline btn-small" style="color:var(--danger);border-color:rgba(239,68,68,.35);" onclick="app.deleteDccPackage('${escapeJSStr(pkg.id)}')">删除</button>` : ''}
-                            </div>` : ''}
-                        </div>
-                    </section>`;
-                }).join('');
-                html += `</div>`;
-            }
-
-            html += `
-                <section style="border:1px solid #e5e7eb;border-radius:16px;background:#fff;margin-top:16px;overflow:hidden;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;background:#f8fafc;border-bottom:1px solid #e5e7eb;">
-                        <div style="font-weight:800;color:#0f172a;">查阅记录</div>
-                        <div style="display:flex;gap:8px;">
-                            <button class="btn btn-outline btn-small" onclick="app.refreshDccReads()">刷新记录</button>
-                            <button class="btn btn-outline btn-small" onclick="app.exportDccReads()">导出 CSV</button>
-                        </div>
-                    </div>
-                    <div style="padding:0 16px 12px;">
-                        ${records.length ? records.slice(0, 20).map(item => `
-                            <div style="display:grid;grid-template-columns:1.2fr 1fr 1.2fr 1.5fr;gap:10px;padding:10px 0;border-bottom:1px solid #f1f5f9;color:#475569;">
-                                <div>${escapeHTML(item.at || '')}</div>
-                                <div>${escapeHTML(item.displayName || item.username || '')}</div>
-                                <div>${escapeHTML(item.department || '')}</div>
-                                <div>${escapeHTML(item.fileName || '')}</div>
-                            </div>
-                        `).join('') : '<div style="padding:22px;text-align:center;color:#94a3b8;">暂无查阅记录</div>'}
-                    </div>
-                </section>
-            `;
-            document.getElementById('pdfManagerContent').innerHTML = html;
+                    </article>`;
+            }).join('');
+            const counts = this.countDccFileParts(node);
+            document.getElementById('pdfManagerContent').innerHTML = `
+                <div class="ev-tools"><div class="ev-node-context">
+                        ${context ? `<span id="pdfManagerSubTitle" tabindex="0" title="${escapeHTML(context)}">${escapeHTML(context)}</span>` : ''}
+                        <span class="ev-part-count">${counts.main} 份主文件${counts.attachments ? ` · ${counts.attachments} 个附件` : ''}</span></div>
+                    ${FileViews.control("board-package","节点文件视图")}${this.dccToolsMenu('节点文件工具',`<button type="button" onclick="app.exportDccLedger()">导出台账</button>
+                        ${canEdit ? `<button type="button" onclick="app.openDccUpload('pdf')">新增 PDF 文件</button>` : ''}`)}</div>
+                <div class="ev-node-layout"><section class="ev-packages" aria-label="文件包">${cards || '<p class="ev-empty">此节点暂无文件包</p>'}${boardColumnFooter("board-package", page)}</section>
+                <section class="ev-reads"><div class="ev-section-head"><h4>查阅记录</h4>
+                    ${this.dccToolsMenu('查阅记录工具','<button type="button" aria-label="刷新记录" onclick="app.refreshDccReads()">刷新</button><button type="button" onclick="app.exportDccReads()">导出 CSV</button>')}</div>
+                    <div id="evReadResults"></div></section></div>`;
+            const content = document.getElementById('pdfManagerContent');
+            FileViews.layout(content, 'board-package', '.ev-packages');
+            FileViews.bindPager(content, 'board-package', () => {
+                this.renderDccManager();
+                content.scrollTop = 0;
+            });
+            this.renderDccReads();
         },
 
         async editDccPackageMeta(pkgId) {
@@ -4652,21 +4607,23 @@
                 const pkg = this.getWritableDccPackage(node, pkgId);
                 if (!pkg) return showToast('未找到 DCC 文件库', 'error');
                 const modal = document.getElementById('appModal');
+                modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal');
+                modal.style.height = 'fit-content';
+                document.getElementById('modalFooter').innerHTML = `<button class="btn btn-outline" onclick="document.getElementById('appModal').close()">取消</button><button class="btn btn-primary" id="modalSubmitBtn" aria-label="保存元数据">保存</button>`;
                 const statusOptions = ['草稿', '审核中', '已批准', '已发布', '作废'];
                 const currentStatusOptions = ['在用', '作废', '呆滞'];
-                document.getElementById('modalTitle').textContent = 'DCC 元数据';
-                document.getElementById('modalFormContainer').innerHTML = `
-                    <div class="form-group"><label class="form-label">文件编号</label><input class="form-input" id="dccMetaDocNo" value="${escapeHTML(pkg.docNo || '')}"></div>
-                    <div class="form-group"><label class="form-label">Owner / 文件负责人</label><input class="form-input" id="dccMetaOwner" value="${escapeHTML(pkg.owner || '')}"></div>
-                    <div class="form-group"><label class="form-label">版本号</label><input class="form-input" id="dccMetaVersion" value="${escapeHTML(pkg.version || 'V1.0')}"></div>
-                    <div class="form-group"><label class="form-label">状态</label><select class="form-select" id="dccMetaStatus">${statusOptions.map(status => `<option value="${escapeHTML(status)}" ${status === (pkg.status || '已发布') ? 'selected' : ''}>${escapeHTML(status)}</option>`).join('')}</select></div>
-                    <div class="form-group"><label class="form-label">当前状态</label><select class="form-select" id="dccMetaCurrentStatus">${currentStatusOptions.map(status => `<option value="${escapeHTML(status)}" ${status === (pkg.currentStatus || pkg.lifecycleStatus || '在用') ? 'selected' : ''}>${escapeHTML(status)}</option>`).join('')}</select></div>
-                    <div class="form-group"><label class="form-label">生效日期</label><input class="form-input" type="date" id="dccMetaEffective" value="${escapeHTML(pkg.effectiveDate || '')}"></div>
-                    <div class="form-group"><label class="form-label">上传时间</label><input class="form-input" type="date" id="dccMetaUpload" value="${escapeHTML(pkg.uploadDate || pkg.createdAt || '')}"></div>
-                    <div class="form-group"><label class="form-label">复审日期</label><input class="form-input" type="date" id="dccMetaReview" value="${escapeHTML(pkg.reviewDate || '')}"></div>
-                `;
+                document.getElementById('modalTitle').textContent = '编辑文件资料';
+                document.getElementById('modalFormContainer').innerHTML = `<div class="ev-metadata">
+                    <fieldset><legend>标识与负责人</legend><div class="form-group"><label class="form-label" for="dccMetaDocNo">文件编号</label><input class="form-input" id="dccMetaDocNo" value="${escapeHTML(pkg.docNo || '')}"></div>
+                    <div class="form-group"><label class="form-label" for="dccMetaOwner">文件负责人</label><input class="form-input" id="dccMetaOwner" value="${escapeHTML(pkg.owner || '')}"></div>
+                    <div class="form-group"><label class="form-label" for="dccMetaVersion">版本号</label><input class="form-input" id="dccMetaVersion" value="${escapeHTML(pkg.version || '未标版本')}"></div>
+                    </fieldset><fieldset><legend>文件状态</legend><div class="form-group"><label class="form-label" for="dccMetaStatus">发布状态</label><select class="form-select" id="dccMetaStatus">${statusOptions.map(status => `<option value="${escapeHTML(status)}" ${status === (pkg.status || '已发布') ? 'selected' : ''}>${status === '已发布' ? '已批准（已发文）' : escapeHTML(status)}</option>`).join('')}</select></div>
+                    <div class="form-group"><label class="form-label" for="dccMetaCurrentStatus">使用状态</label><select class="form-select" id="dccMetaCurrentStatus">${currentStatusOptions.map(status => `<option value="${escapeHTML(status)}" ${status === (pkg.currentStatus || pkg.lifecycleStatus || '在用') ? 'selected' : ''}>${escapeHTML(status)}</option>`).join('')}</select></div>
+                    </fieldset><fieldset class="ev-meta-dates"><legend>日期</legend><div class="form-group"><label class="form-label" for="dccMetaEffective">生效日期</label><input class="form-input" type="date" id="dccMetaEffective" value="${escapeHTML(pkg.effectiveDate || '')}"></div>
+                    <div class="form-group"><label class="form-label" for="dccMetaUpload">上传日期</label><input class="form-input" type="date" id="dccMetaUpload" value="${escapeHTML(pkg.uploadDate || pkg.uploadedAt || this.getDccPackageFiles(pkg, 'mainFiles')[0]?.date || pkg.createdAt || '')}"></div>
+                    <div class="form-group"><label class="form-label" for="dccMetaReview">复审日期</label><input class="form-input" type="date" id="dccMetaReview" value="${escapeHTML(pkg.reviewDate || '')}"></div>
+                </fieldset></div>`;
                 const submit = document.getElementById('modalSubmitBtn');
-                submit.textContent = '保存元数据';
                 submit.onclick = async () => {
                     try {
                         pkg.docNo = document.getElementById('dccMetaDocNo').value.trim();
@@ -4871,7 +4828,7 @@
                         fileIds,
                         context: {
                             source: 'dcc',
-                            dept: meta.dept,
+                            dept: window.boardOrgNames.storageKey(meta.dept),
                             moduleId: meta.moduleId,
                             processId: meta.processId,
                             dccId: pkg?.id || '',
@@ -4882,23 +4839,23 @@
             } catch (_) {}
         },
 
-        findDccFile(pkgId, fileId) {
-            const node = this.getDccNode();
+        findDccFile(pkgId, fileId, target = this.currentPdfTarget) {
+            const node = this.getDccNode(target);
             const pkg = this.getDccFilePackages(node).find(item => String(item.id) === String(pkgId));
             if (!pkg) return { pkg: null, file: null };
-            const file = [...this.getDccPackageFiles(pkg, 'mainFiles'), ...this.getDccPackageFiles(pkg, 'attachments')].find(item => String(item.id) === String(fileId));
+            const file = [...this.getDccPackageFiles(pkg, 'mainFiles'), ...this.getDccPackageFiles(pkg, 'attachments'), ...this.getDccPackageFiles(pkg, 'versionHistory')].find(item => String(item.id) === String(fileId));
             return { pkg, file };
         },
 
-        async recordDccRead(file, pkg, action = 'view') {
+        async recordDccRead(file, pkg, action = 'view', target = this.currentPdfTarget) {
             try {
-                const meta = this.getDccTargetMeta();
+                const meta = this.getDccTargetMeta(target);
                 await fetch('/api/dcc/reads', {
                     method: 'POST',
                     credentials: 'include',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        dept: meta.dept,
+                        dept: window.boardOrgNames.storageKey(meta.dept),
                         moduleId: meta.moduleId,
                         processId: meta.processId,
                         dccId: pkg?.id || '',
@@ -4908,20 +4865,21 @@
                         action,
                     }),
                 });
-                await this.refreshDccReads(false);
+                const manager = document.getElementById('pdfManagerModal');
+                if (manager?.open && String(target?.moduleId) === String(this.currentPdfTarget?.moduleId) && String(target?.pId || '') === String(this.currentPdfTarget?.pId || '')) await this.refreshDccReads(false);
             } catch (_) {}
         },
 
-        async viewDccFile(pkgId, fileId) {
+        async viewDccFile(pkgId, fileId, target = this.currentPdfTarget) {
             try {
-                const { pkg, file } = this.findDccFile(pkgId, fileId);
+                const { pkg, file } = this.findDccFile(pkgId, fileId,target);
                 if (!file) return;
                 if (file.fileId) {
-                    window.open('/api/attachments/' + file.fileId, '_blank');
+                    window.open('/api/attachments/' + encodeURIComponent(file.fileId), '_blank', 'noopener');
                 } else if (file.data) {
                     downloadBlobFile(file.data, file.name);
-                }
-                this.recordDccRead(file, pkg, 'view');
+                } else return;
+                this.recordDccRead(file, pkg, 'view',target);
             } catch(e) { console.error(e); showToast("查阅失败", "error"); }
         },
 
@@ -4937,7 +4895,7 @@
                 showToast('文件专项仅管理员可操作，部门账号只读查看', 'error');
                 return;
             }
-            customConfirm("确定要删除此节点上的历史 PDF 附件吗？", async () => {
+            customConfirm("删除历史附件", "确定要删除此节点上的历史 PDF 附件吗？", async () => {
                 try {
                     const node = this.getDccNode();
                     if(node) delete node.pdf;
@@ -4954,11 +4912,11 @@
                 showToast('文件专项仅管理员可操作，部门账号只读查看', 'error');
                 return;
             }
-            customConfirm("确定删除这个 DCC 附件吗？", async () => {
+            customConfirm("删除附件", "确定删除这个 DCC 附件吗？", async () => {
                 try {
                     const node = this.getDccNode();
                     const dccFiles = this.ensureDccFiles(node);
-                    const pkg = dccFiles.find(item => String(item.id) === String(pkgId));
+                    const pkg = this.getWritableDccPackage(node,pkgId);
                     if (!pkg) return;
                     const matchesFile = (file) => String(file?.id || file?.fileId || '') === String(fileId);
                     const removedFiles = [
@@ -4969,11 +4927,7 @@
                     pkg.mainFiles = (Array.isArray(pkg.mainFiles) ? pkg.mainFiles : []).filter(file => String(file.id || file.fileId) !== String(fileId));
                     pkg.attachments = (Array.isArray(pkg.attachments) ? pkg.attachments : []).filter(file => String(file.id || file.fileId) !== String(fileId));
                     pkg.versionHistory = (Array.isArray(pkg.versionHistory) ? pkg.versionHistory : []).filter(file => String(file.id || file.fileId) !== String(fileId));
-                    if (node.pdf && removedFiles.some(file =>
-                        (node.pdf.fileId && file.fileId && String(node.pdf.fileId) === String(file.fileId)) ||
-                        (node.pdf.data && file.data && String(node.pdf.data) === String(file.data)) ||
-                        (node.pdf.name && file.name && String(node.pdf.name).trim().toLowerCase() === String(file.name).trim().toLowerCase())
-                    )) {
+                    if (removedFiles.some(file=>this.matchesLegacyDccFile(node.pdf,file))) {
                         delete node.pdf;
                     }
                     if (!pkg.mainFiles.length && !pkg.attachments.length) {
@@ -4992,10 +4946,10 @@
                 showToast('文件专项仅管理员可操作，部门账号只读查看', 'error');
                 return;
             }
-            customConfirm("确定删除整个 DCC 文件库吗？", async () => {
+            customConfirm("删除文件包", "确定删除整个 DCC 文件库吗？", async () => {
                 try {
                     const node = this.getDccNode();
-                    node.dccFiles = this.ensureDccFiles(node).filter(item => String(item.id) !== String(pkgId));
+                    node.dccFiles = this.ensureDccFiles(node).filter((item,index) => String(item.id || 'legacy-package-'+index) !== String(pkgId));
                     await this.save();
                     showToast("DCC 文件库已删除");
                     this.renderDccManager();
@@ -5007,13 +4961,15 @@
         async refreshDccReads(showMessage = true) {
             try {
                 const meta = this.getDccTargetMeta();
-                const params = new URLSearchParams({ dept: meta.dept, moduleId: meta.moduleId });
+                const params = new URLSearchParams({ dept: window.boardOrgNames.storageKey(meta.dept), moduleId: meta.moduleId });
                 if (meta.processId) params.set('processId', meta.processId);
                 const res = await fetch('/api/dcc/reads?' + params.toString(), { credentials: 'include' });
                 const result = await res.json();
                 if (!result.ok) throw new Error(result.error || '读取查阅记录失败');
+                const current = this.getDccTargetMeta();
+                if (current.moduleId !== meta.moduleId || current.processId !== meta.processId) return;
                 this._dccReadRecords = result.items || [];
-                this.renderDccManager();
+                this.renderDccReads();
                 if (showMessage) showToast('查阅记录已刷新');
             } catch (err) {
                 if (showMessage) showToast(err.message || '查阅记录读取失败', 'error');
@@ -5022,7 +4978,7 @@
 
         exportDccReads() {
             const meta = this.getDccTargetMeta();
-            const params = new URLSearchParams({ dept: meta.dept, moduleId: meta.moduleId });
+            const params = new URLSearchParams({ dept: window.boardOrgNames.storageKey(meta.dept), moduleId: meta.moduleId });
             if (meta.processId) params.set('processId', meta.processId);
             window.open('/api/dcc/reads.csv?' + params.toString(), '_blank');
         },
@@ -5063,680 +5019,72 @@
             return migrated;
         },
 
-        // ===== 跨节点稽核总览 =====
-        collectAuditOverviewData(scope = 'all') {
-            const allDepts = scope === 'all'
-                ? null
-                : (Array.isArray(scope) ? scope : [scope]);
-            const modules = Array.isArray(this.data.arch)
-                ? this.data.arch.filter(m => !allDepts || allDepts.includes(m.dept))
-                : [];
+        isCompactFileBrowser() {
+            const body = this._fileBrowser?.querySelector('#pdfFolderBody');
+            return !!body && getComputedStyle(body).getPropertyValue('--ev-compact').trim() === '1';
+        },
 
-            let totalChecks = 0, totalOk = 0, totalIssues = 0, totalNa = 0, totalUnchecked = 0, totalEvidence = 0;
-            const sevTotals = { major: 0, normal: 0, minor: 0 };
-            const moduleRows = [];
-            const issueRows = [];
-            const deptAgg = new Map();
-            let auditedNodes = 0, totalNodes = 0;
-
-            for (const m of modules) {
-                const subs = Array.isArray(m.subs) ? m.subs : [];
-                let modChecks = 0, modOk = 0, modIssues = 0, modNa = 0, modUnchecked = 0;
-                let modAuditedNodes = 0;
-                const processRows = [];
-                for (const s of subs) {
-                    totalNodes++;
-                    const items = this.getExecutionAuditItems(s);
-                    const stats = this.getExecutionAuditStats(items);
-                    const hasRecord = !!(s.executionAudit && s.executionAudit.updatedAt);
-                    if (hasRecord) { auditedNodes++; modAuditedNodes++; }
-                    modChecks += stats.total;
-                    modOk += stats.ok;
-                    modIssues += stats.issues;
-                    modNa += stats.na;
-                    modUnchecked += (stats.total - stats.checked);
-                    totalEvidence += stats.evidenceCount;
-                    sevTotals.major += stats.bySeverity?.major || 0;
-                    sevTotals.normal += stats.bySeverity?.normal || 0;
-                    sevTotals.minor += stats.bySeverity?.minor || 0;
-
-                    processRows.push({
-                        moduleId: m.id, pId: s.id,
-                        process: s.l2 || '未命名流程', level: s.level || '',
-                        status: s.status || '',
-                        total: stats.total, ok: stats.ok, issues: stats.issues, unchecked: stats.total - stats.checked,
-                        rate: stats.total ? Math.round((stats.ok / stats.total) * 100) : 0,
-                        hasRecord, updatedAt: s.executionAudit?.updatedAt || '',
-                    });
-
-                    items.forEach(item => {
-                        if (['partial', 'issue', 'evidence'].includes(item.result)) {
-                            issueRows.push({
-                                dept: m.dept || '-',
-                                module: m.l1 || '-',
-                                process: s.l2 || '-',
-                                moduleId: m.id, pId: s.id,
-                                category: this.auditCategoryLabel(this.inferExecutionAuditCategory(item)),
-                                task: item.task || '',
-                                owner: item.owner || '',
-                                result: this.auditResultLabel(item.result),
-                                resultRaw: item.result,
-                                severity: this.auditSeverityLabel(item.severity),
-                                severityRaw: item.severity,
-                                issue: item.issue || '',
-                                action: item.action || '',
-                                due: item.due || '',
-                                auditNote: item.auditNote || '',
-                                evidenceCount: Array.isArray(item.evidenceFiles) ? item.evidenceFiles.length : 0,
-                            });
-                        }
-                    });
+        setLibraryDepartment(name, departments = [name]) {
+            if (this.currentViewType !== 'files') return;
+            this._libraryDepartment = name || '';
+            this._libraryDepartments = name ? new Set(departments.map(dept => window.boardOrgNames.displayName(dept))) : null;
+            const browser = this._fileBrowser;
+            const select = browser?.querySelector('#evDepartment');
+            if (select) {
+                select.querySelector('[data-branch]')?.remove();
+                if (name && !Array.from(select.options).some(option => option.value === name)) {
+                    const branch = new Option(name, name);
+                    branch.dataset.branch = '';
+                    select.append(branch);
                 }
-                totalChecks += modChecks; totalOk += modOk; totalIssues += modIssues; totalNa += modNa; totalUnchecked += modUnchecked;
-                moduleRows.push({
-                    id: m.id, dept: m.dept || '-', module: m.l1 || '-', processes: subs.length,
-                    auditedNodes: modAuditedNodes,
-                    total: modChecks, ok: modOk, issues: modIssues, unchecked: modUnchecked,
-                    rate: modChecks ? Math.round((modOk / modChecks) * 100) : 0,
-                    processRows,
-                });
-
-                const d = m.dept || '-';
-                if (!deptAgg.has(d)) deptAgg.set(d, { dept: d, modules: 0, total: 0, ok: 0, issues: 0, audited: 0, nodes: 0 });
-                const da = deptAgg.get(d);
-                da.modules++; da.total += modChecks; da.ok += modOk; da.issues += modIssues;
-                da.audited += modAuditedNodes; da.nodes += subs.length;
+                select.value = name || '';
             }
-
-            // 责任部门 × 严重度 堆叠（按 issue.owner 文本拆分）
-            const ownerSevAgg = new Map();
-            issueRows.forEach(i => {
-                const owner = (i.owner || '').split(/[/、,，;；]/)[0].trim() || '未填责任';
-                if (!ownerSevAgg.has(owner)) ownerSevAgg.set(owner, { owner, major: 0, normal: 0, minor: 0, none: 0 });
-                const a = ownerSevAgg.get(owner);
-                if (a[i.severityRaw] !== undefined) a[i.severityRaw]++;
-                else a.none++;
-            });
-            const ownerSevRows = Array.from(ownerSevAgg.values())
-                .sort((a, b) => (b.major * 3 + b.normal * 2 + b.minor) - (a.major * 3 + a.normal * 2 + a.minor))
-                .slice(0, 10);
-
-            // 时间趋势（按 plan.auditActual / executionAudit.updatedAt 月份分组）
-            const monthAgg = new Map();
-            const today = new Date(); const minM = today.getMonth() - 11; const minY = today.getFullYear();
-            for (let i = 0; i < 12; i++) {
-                const d = new Date(today.getFullYear(), today.getMonth() - 11 + i, 1);
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                monthAgg.set(key, { month: key, audited: 0, issues: 0 });
+            if (browser?.querySelector('.ev-workspace')) {
+                browser.querySelector('.ev-workspace').dataset.pane = 'list';
+                this.filterDccFolder();
             }
-            modules.forEach(m => (m.subs || []).forEach(s => {
-                if (s.executionAudit?.updatedAt) {
-                    const d = new Date(s.executionAudit.updatedAt);
-                    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                    if (monthAgg.has(key)) {
-                        monthAgg.get(key).audited++;
-                        const items = Array.isArray(s.executionAudit.items) ? s.executionAudit.items : [];
-                        monthAgg.get(key).issues += items.filter(it => ['partial', 'issue', 'evidence'].includes(it.result)).length;
-                    }
-                }
-            }));
-            const trendRows = Array.from(monthAgg.values());
+        },
 
-            // 待稽核流程节点（无 executionAudit.updatedAt）+ 稽核员个人最近完成
-            const pendingNodes = [];
-            const recentAudits = [];
-            modules.forEach(m => (m.subs || []).forEach(s => {
-                const has = !!s.executionAudit?.updatedAt;
-                if (!has) {
-                    pendingNodes.push({ dept: m.dept, module: m.l1, process: s.l2, status: s.status || '', moduleId: m.id, pId: s.id });
+        async openPdfFolder(deptName, initialQuery = '') {
+            if (!deptName && !this.isSpecialAdmin()) return;
+            window.boardLocation.restorePageTools();
+            const browser = this._fileBrowser ||= document.getElementById('fileBrowser');
+            const modal = document.getElementById('pdfFolderModal');
+            const content = document.getElementById('mainContent');
+            const body = browser.querySelector('#pdfFolderBody');
+            const request = this._pdfFolderRequest = Symbol();
+            const active = () => request === this._pdfFolderRequest && (deptName ? modal.open : this.currentViewType === 'files' && content.contains(browser));
+            try {
+                browser.dataset.libraryScope = deptName ? 'department' : 'global';
+                if (deptName) {
+                    if (!modal.open) FileViews.reset('board-library');
+                    modal.append(browser);
+                    if (!modal.open) modal.showModal();
                 } else {
-                    recentAudits.push({ dept: m.dept, module: m.l1, process: s.l2, updatedAt: s.executionAudit.updatedAt, moduleId: m.id, pId: s.id });
+                    if (modal.open) modal.close();
+                    window.boardLocation.enter('files');
+                    this.currentViewType = 'files';
+                    this.currentDept = null;
+                    this._libraryDepartment = '';
+                    this._libraryDepartments = null;
+                    document.querySelectorAll('#specialNav .active:not(#btnGlobalFiles)').forEach(button => button.classList.remove('active'));
+                    document.getElementById('viewTitle').textContent = '全局文件库';
+                    content.replaceChildren(browser);
+                    content.scrollTop = 0;
+                    this.renderNav();
                 }
-            }));
-            recentAudits.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-
-            // 未关闭问题（按截止日升序，无截止日排最后）
-            const openIssues = issueRows.slice().sort((a, b) => {
-                const da = a.due ? new Date(a.due).getTime() : Infinity;
-                const db = b.due ? new Date(b.due).getTime() : Infinity;
-                return da - db;
-            });
-
-            return {
-                kpi: {
-                    modules: modules.length,
-                    nodes: totalNodes,
-                    auditedNodes,
-                    auditRate: totalNodes ? Math.round((auditedNodes / totalNodes) * 100) : 0,
-                    total: totalChecks,
-                    ok: totalOk,
-                    issues: totalIssues,
-                    na: totalNa,
-                    unchecked: totalUnchecked,
-                    passRate: totalChecks ? Math.round((totalOk / totalChecks) * 100) : 0,
-                    evidence: totalEvidence,
-                    sev: sevTotals,
-                },
-                moduleRows: moduleRows.sort((a, b) => b.issues - a.issues || b.total - a.total),
-                issueRows,
-                deptRows: Array.from(deptAgg.values()).sort((a, b) => b.issues - a.issues || b.total - a.total),
-                ownerSevRows,
-                trendRows,
-                pendingNodes,
-                recentAudits,
-                openIssues,
-            };
-        },
-
-        renderAuditOverviewHtml(scope) {
-            const data = this.collectAuditOverviewData(scope);
-            const k = data.kpi;
-            const scopeLabel = (scope === 'all' || !scope) ? '全公司' : (Array.isArray(scope) ? scope.join(' / ') : scope);
-
-            const showDeptCol = scope === 'all' || (Array.isArray(scope) && scope.length > 1);
-            const showDeptChart = showDeptCol;
-            const fmtDate = (s) => { if (!s) return '-'; const d = new Date(s); if (isNaN(d)) return s; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-            const fmtDateTime = (s) => { if (!s) return '-'; const d = new Date(s); if (isNaN(d)) return s; const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-            const isOverdue = (s) => s && new Date(s).getTime() < Date.now();
-
-            // ---- 部门汇总表（仅多部门 scope）----
-            const deptTblHtml = showDeptCol ? `
-                <h3 class="aov-h">📋 按部门汇总<span class="aov-cnt">${data.deptRows.length}</span></h3>
-                <div class="aov-card">
-                    <table class="aov-tbl">
-                        <thead><tr><th>部门</th><th class="num">业务模块</th><th class="num">已稽核 / 总节点</th><th class="num">检查项</th><th class="num">已执行</th><th class="num">问题项</th><th>合格率</th></tr></thead>
-                        <tbody>${data.deptRows.map(d => `
-                            <tr>
-                                <td class="strong">${escapeHTML(d.dept)}</td>
-                                <td class="num">${d.modules}</td>
-                                <td class="num">${d.audited} / ${d.nodes}</td>
-                                <td class="num">${d.total}</td>
-                                <td class="num ok">${d.ok}</td>
-                                <td class="num ${d.issues ? 'issue' : ''}">${d.issues}</td>
-                                <td class="aov-rate-cell">${d.total ? this.aovBarHtml(Math.round(d.ok / d.total * 100)) : '<span class="muted">-</span>'}</td>
-                            </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无数据</td></tr>'}
-                        </tbody>
-                    </table>
-                </div>` : '';
-
-            // ---- 模块汇总（可展开）----
-            const moduleTblHtml = `
-                <h3 class="aov-h">📦 按业务模块汇总（按问题数倒序）<span class="aov-cnt">${data.moduleRows.length}</span></h3>
-                <div class="aov-card">
-                    <table class="aov-tbl">
-                        <thead><tr>${showDeptCol ? '<th>部门</th>' : ''}<th>业务模块</th><th class="num">流程节点</th><th class="num">已稽核</th><th class="num">检查项</th><th class="num">问题</th><th>合格率</th><th></th></tr></thead>
-                        <tbody>${data.moduleRows.map(m => `
-                            <tr class="aov-mod-row" data-mod="${escapeHTML(m.id)}" onclick="app.toggleAuditOverviewModule('${escapeJSStr(m.id)}')">
-                                ${showDeptCol ? `<td>${escapeHTML(m.dept)}</td>` : ''}
-                                <td class="strong">${escapeHTML(m.module)}</td>
-                                <td class="num">${m.processes}</td>
-                                <td class="num">${m.auditedNodes} / ${m.processes}</td>
-                                <td class="num">${m.total}</td>
-                                <td class="num ${m.issues ? 'issue' : ''}">${m.issues}</td>
-                                <td class="aov-rate-cell">${m.total ? this.aovBarHtml(m.rate) : '<span class="muted">-</span>'}</td>
-                                <td class="aov-expand-cell"><span class="aov-expand-ic">▸</span></td>
-                            </tr>
-                            <tr class="aov-mod-detail" data-mod-detail="${escapeHTML(m.id)}" hidden>
-                                <td colspan="${showDeptCol ? 8 : 7}" class="aov-mod-detail-cell">
-                                    <table class="aov-tbl aov-sub-tbl">
-                                        <thead><tr><th>流程节点</th><th>层级</th><th>状态</th><th class="num">检查项</th><th class="num">已执行</th><th class="num">问题</th><th class="num">未检查</th><th>合格率</th><th>记录</th><th></th></tr></thead>
-                                        <tbody>${m.processRows.map(p => `
-                                            <tr>
-                                                <td>${escapeHTML(p.process)}</td>
-                                                <td>${escapeHTML(p.level)}</td>
-                                                <td>${escapeHTML(p.status)}</td>
-                                                <td class="num">${p.total}</td>
-                                                <td class="num ok">${p.ok}</td>
-                                                <td class="num ${p.issues ? 'issue' : ''}">${p.issues}</td>
-                                                <td class="num ${p.unchecked ? 'warn' : ''}">${p.unchecked}</td>
-                                                <td class="aov-rate-cell">${p.total ? this.aovBarHtml(p.rate) : '<span class="muted">-</span>'}</td>
-                                                <td>${p.hasRecord ? '<span class="aov-tag-ok">已稽核</span>' : '<span class="aov-tag-todo">未稽核</span>'}</td>
-                                                <td><button class="aov-jump-btn" onclick="event.stopPropagation(); app.jumpToAuditFromOverview('${escapeJSStr(m.id)}', '${escapeJSStr(p.pId)}')">→ 稽核</button></td>
-                                            </tr>`).join('')}
-                                        </tbody>
-                                    </table>
-                                </td>
-                            </tr>`).join('')}
-                        </tbody>
-                    </table>
-                </div>`;
-
-            // ---- 问题清单 ----
-            const issueTblHtml = `
-                <h3 class="aov-h">
-                    🛠 问题清单<span class="aov-cnt">${data.issueRows.length}</span>
-                    <span class="aov-h-actions">
-                            <select class="aov-filter" onchange="app.filterAuditOverviewIssues(this)">
-                                <option value="">全部判定</option>
-                                <option value="partial">部分执行</option>
-                                <option value="issue">未执行</option>
-                                <option value="evidence">无证据</option>
-                            </select>
-                            <select class="aov-filter" onchange="app.filterAuditOverviewIssues(this)" data-aov-filter="severity">
-                                <option value="">全部严重度</option>
-                                <option value="major">重大</option>
-                                <option value="normal">一般</option>
-                                <option value="minor">轻微</option>
-                            </select>
-                        <button class="aov-export-btn-sm" onclick="app.exportAuditOverviewIssues()">📤 导出</button>
-                    </span>
-                </h3>
-                <div class="aov-card">
-                    <div class="aov-issue-wrap">
-                        <table class="aov-tbl" id="aovIssueTbl">
-                            <thead><tr>${showDeptCol ? '<th>部门</th>' : ''}<th>业务模块</th><th>流程节点</th><th>类别</th><th>检查重点</th><th>责任</th><th>判定</th><th>等级</th><th>问题描述</th><th>整改要求</th><th>截止</th><th class="num">证据</th><th></th></tr></thead>
-                            <tbody>${data.issueRows.map(i => `
-                                <tr data-result="${escapeHTML(i.resultRaw)}" data-severity="${escapeHTML(i.severityRaw || '')}">
-                                    ${showDeptCol ? `<td>${escapeHTML(i.dept)}</td>` : ''}
-                                    <td>${escapeHTML(i.module)}</td>
-                                    <td>${escapeHTML(i.process)}</td>
-                                    <td>${escapeHTML(i.category)}</td>
-                                    <td class="strong">${escapeHTML(i.task)}</td>
-                                    <td>${escapeHTML(i.owner)}</td>
-                                    <td><span class="aov-pill result-${escapeHTML(i.resultRaw)}">${escapeHTML(i.result)}</span></td>
-                                    <td><span class="aov-pill severity-${escapeHTML(i.severityRaw || 'none')}">${escapeHTML(i.severity)}</span></td>
-                                    <td>${escapeHTML(i.issue)}</td>
-                                    <td>${escapeHTML(i.action)}</td>
-                                    <td class="${isOverdue(i.due) ? 'aov-overdue' : ''}">${escapeHTML(i.due)}</td>
-                                    <td class="num">${i.evidenceCount}</td>
-                                    <td><button class="aov-jump-btn" onclick="app.jumpToAuditFromOverview('${escapeJSStr(i.moduleId)}', '${escapeJSStr(i.pId)}')">→</button></td>
-                                </tr>`).join('') || `<tr><td colspan="${showDeptCol ? 13 : 12}" class="muted" style="text-align:center;padding:24px;">无未通过项 🎉</td></tr>`}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
-            // ---- 待稽核 + 未关闭 + 最近稽核（部门 / 稽核员视角）----
-            const pendingHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">⏳ 待稽核流程节点<span class="aov-cnt">${data.pendingNodes.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr>${showDeptCol ? '<th>部门</th>' : ''}<th>业务模块</th><th>流程节点</th><th>状态</th><th></th></tr></thead>
-                            <tbody>${data.pendingNodes.slice(0, 50).map(p => `
-                                <tr>
-                                    ${showDeptCol ? `<td>${escapeHTML(p.dept)}</td>` : ''}
-                                    <td>${escapeHTML(p.module || '-')}</td>
-                                    <td>${escapeHTML(p.process || '-')}</td>
-                                    <td>${escapeHTML(p.status || '-')}</td>
-                                    <td><button class="aov-jump-btn" onclick="app.jumpToAuditFromOverview('${escapeJSStr(p.moduleId)}', '${escapeJSStr(p.pId)}')">开始稽核</button></td>
-                                </tr>`).join('') || `<tr><td colspan="${showDeptCol ? 5 : 4}" class="muted" style="text-align:center;padding:18px;">全部节点已完成稽核 🎉</td></tr>`}
-                            </tbody>
-                        </table>
-                        ${data.pendingNodes.length > 50 ? `<div class="aov-more">还有 ${data.pendingNodes.length - 50} 条未显示，请用部门视图筛选</div>` : ''}
-                    </div>
-                </div>`;
-
-            const openIssuesHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">🛠 未关闭问题（按截止日）<span class="aov-cnt">${data.openIssues.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr><th>截止</th>${showDeptCol ? '<th>部门</th>' : ''}<th>流程</th><th>责任</th><th>问题</th><th></th></tr></thead>
-                            <tbody>${data.openIssues.slice(0, 30).map(i => `
-                                <tr>
-                                    <td class="${isOverdue(i.due) ? 'aov-overdue' : ''}">${escapeHTML(i.due || '-')}</td>
-                                    ${showDeptCol ? `<td>${escapeHTML(i.dept)}</td>` : ''}
-                                    <td>${escapeHTML(i.process)}</td>
-                                    <td>${escapeHTML(i.owner)}</td>
-                                    <td>${escapeHTML(i.issue || i.task)}</td>
-                                    <td><button class="aov-jump-btn" onclick="app.jumpToAuditFromOverview('${escapeJSStr(i.moduleId)}', '${escapeJSStr(i.pId)}')">→</button></td>
-                                </tr>`).join('') || `<tr><td colspan="${showDeptCol ? 6 : 5}" class="muted" style="text-align:center;padding:18px;">没有未关闭问题</td></tr>`}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
-            const recentHtml = `
-                <div class="aov-card aov-mini-card">
-                    <div class="aov-mini-head">📅 最近稽核记录<span class="aov-cnt">${data.recentAudits.length}</span></div>
-                    <div class="aov-mini-wrap">
-                        <table class="aov-tbl aov-mini-tbl">
-                            <thead><tr><th>时间</th>${showDeptCol ? '<th>部门</th>' : ''}<th>业务模块</th><th>流程节点</th><th></th></tr></thead>
-                            <tbody>${data.recentAudits.slice(0, 10).map(r => `
-                                <tr>
-                                    <td>${fmtDateTime(r.updatedAt)}</td>
-                                    ${showDeptCol ? `<td>${escapeHTML(r.dept)}</td>` : ''}
-                                    <td>${escapeHTML(r.module || '-')}</td>
-                                    <td>${escapeHTML(r.process || '-')}</td>
-                                    <td><button class="aov-jump-btn" onclick="app.jumpToAuditFromOverview('${escapeJSStr(r.moduleId)}', '${escapeJSStr(r.pId)}')">→</button></td>
-                                </tr>`).join('') || `<tr><td colspan="${showDeptCol ? 5 : 4}" class="muted" style="text-align:center;padding:18px;">暂无稽核记录</td></tr>`}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-
-            return `
-                <div class="aov-page" data-version="20260611-audit-overview-flat-v3">
-                    <header class="aov-page-head">
-                        <div class="aov-page-title">
-                            <h2>🔍 稽核总览</h2>
-                            <span class="aov-scope">${escapeHTML(scopeLabel)}</span>
-                        </div>
-                        <div class="aov-page-actions">
-                            <button class="aov-export-btn" onclick="app.exportAuditOverviewIssues()">📤 导出问题清单</button>
-                        </div>
-                    </header>
-
-                    <div class="aov-kpi-strip">
-                        <div class="aov-kpi"><div class="lbl">业务模块</div><div class="val">${k.modules}</div></div>
-                        <div class="aov-kpi"><div class="lbl">流程节点</div><div class="val">${k.nodes}</div></div>
-                        <div class="aov-kpi"><div class="lbl">已稽核节点</div><div class="val">${k.auditedNodes}<em>/${k.nodes}</em></div></div>
-                        <div class="aov-kpi"><div class="lbl">检查项</div><div class="val">${k.total}</div></div>
-                        <div class="aov-kpi"><div class="lbl">已执行</div><div class="val ok">${k.ok}</div></div>
-                        <div class="aov-kpi"><div class="lbl">问题项</div><div class="val issue">${k.issues}</div></div>
-                        <div class="aov-kpi"><div class="lbl">未检查</div><div class="val warn">${k.unchecked}</div></div>
-                        <div class="aov-kpi"><div class="lbl">合格率</div><div class="val rate">${k.passRate}<em>%</em></div></div>
-                    </div>
-
-                    <h3 class="aov-h">📊 数据分析</h3>
-                    <div class="aov-charts">
-                        ${showDeptChart ? `
-                        <div class="aov-chart-cell aov-chart-w2"><div class="aov-chart-head">各部门稽核合格率 / 覆盖率 / 问题数</div><div class="aov-chart-box"><canvas id="aov-chart-dept"></canvas></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">问题严重度分布</div><div class="aov-chart-box"><canvas id="aov-chart-sev"></canvas></div></div>
-                        ` : `
-                        <div class="aov-chart-cell"><div class="aov-chart-head">问题严重度分布</div><div class="aov-chart-box"><canvas id="aov-chart-sev"></canvas></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">节点稽核覆盖率</div><div class="aov-chart-box aov-cov-chart-wrap"><canvas id="aov-chart-coverage"></canvas><div class="aov-cov-center"><b>${k.auditRate}%</b><span>${k.auditedNodes} / ${k.nodes}</span></div></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">附加指标</div><div class="aov-side-kpis">
-                            <div class="aov-side-kpi sev-major"><b>${k.sev.major}</b><span>重大</span></div>
-                            <div class="aov-side-kpi sev-normal"><b>${k.sev.normal}</b><span>一般</span></div>
-                            <div class="aov-side-kpi sev-minor"><b>${k.sev.minor}</b><span>轻微</span></div>
-                            <div class="aov-side-kpi sev-evi"><b>${k.evidence}</b><span>证据数</span></div>
-                        </div></div>
-                        `}
-                        <div class="aov-chart-cell aov-chart-w2"><div class="aov-chart-head">业务模块问题数 TOP 10</div><div class="aov-chart-box"><canvas id="aov-chart-mod"></canvas></div></div>
-                        <div class="aov-chart-cell"><div class="aov-chart-head">责任部门 × 严重度（堆叠）</div><div class="aov-chart-box"><canvas id="aov-chart-ownerSev"></canvas></div></div>
-                        <div class="aov-chart-cell aov-chart-w3"><div class="aov-chart-head">近 12 个月稽核活动趋势</div><div class="aov-chart-box"><canvas id="aov-chart-trend"></canvas></div></div>
-                    </div>
-
-                    <h3 class="aov-h">🔧 工作面板</h3>
-                    <div class="aov-sec-grid">
-                        ${pendingHtml}
-                        ${openIssuesHtml}
-                        ${recentHtml}
-                    </div>
-
-                    ${deptTblHtml}
-                    ${moduleTblHtml}
-                    ${issueTblHtml}
-                </div>`;
-        },
-
-        aovBarHtml(pct, size) {
-            const cls = size === 'lg' ? 'aov-bar-lg' : '';
-            const safePct = Math.max(0, Math.min(100, pct || 0));
-            return `<div class="aov-bar ${cls}"><i style="width:${safePct}%"></i><span>${safePct}%</span></div>`;
-        },
-
-        toggleAuditOverviewModule(modId) {
-            const detail = document.querySelector(`tr[data-mod-detail="${CSS.escape(modId)}"]`);
-            const ic = document.querySelector(`tr[data-mod="${CSS.escape(modId)}"] .aov-expand-ic`);
-            if (!detail) return;
-            detail.hidden = !detail.hidden;
-            if (ic) ic.textContent = detail.hidden ? '▸' : '▾';
-        },
-
-        filterAuditOverviewIssues(select) {
-            const isSeverity = select.dataset.aovFilter === 'severity';
-            const value = select.value;
-            const tbl = document.getElementById('aovIssueTbl');
-            if (!tbl) return;
-            tbl.querySelectorAll('tbody tr').forEach(tr => {
-                const matchResult = isSeverity ? true : (!value || tr.dataset.result === value);
-                const matchSev = isSeverity ? (!value || tr.dataset.severity === value) : true;
-                // 复合筛选：保留两个 select 当前值
-                const allFilters = Array.from(tbl.parentElement.parentElement.querySelectorAll('.aov-filter'));
-                let visible = true;
-                for (const f of allFilters) {
-                    if (!f.value) continue;
-                    if (f.dataset.aovFilter === 'severity') {
-                        if (tr.dataset.severity !== f.value) visible = false;
-                    } else {
-                        if (tr.dataset.result !== f.value) visible = false;
-                    }
-                }
-                tr.hidden = !visible;
-            });
-        },
-
-        exportAuditOverviewIssues() {
-            const tbl = document.getElementById('aovIssueTbl');
-            if (!tbl) return;
-            const headers = Array.from(tbl.querySelectorAll('thead th')).map(th => th.textContent.trim()).slice(0, -1);
-            const rows = Array.from(tbl.querySelectorAll('tbody tr')).filter(tr => !tr.hidden).map(tr => {
-                return Array.from(tr.querySelectorAll('td')).slice(0, headers.length).map(td => td.textContent.trim());
-            });
-            if (!rows.length) {
-                if (typeof showToast === 'function') showToast('当前筛选下没有问题项', 'info');
-                return;
-            }
-            const csv = '﻿' + [headers, ...rows].map(r => r.map(c => {
-                const s = String(c ?? '').replace(/"/g, '""');
-                return /[",\n\r]/.test(s) ? `"${s}"` : s;
-            }).join(',')).join('\r\n');
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const stamp = new Date().toISOString().slice(0, 10);
-            a.href = url;
-            a.download = `稽核总览_问题清单_${stamp}.csv`;
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        },
-
-        jumpToAuditFromOverview(moduleId, pId) {
-            this.openModal('executionAudit', { moduleId, pId });
-        },
-
-        openAuditOverview(scope) { this.showAuditOverviewView(scope); },
-
-        async renderAuditOverviewPage(scope) {
-            const container = document.getElementById('mainContent');
-            if (!container) return;
-            const html = this.renderAuditOverviewHtml(scope);
-            container.innerHTML = html;
-            // 等下一帧确保 DOM 挂上再画
-            await new Promise(r => requestAnimationFrame(r));
-            if (typeof ensureChartLibraries === 'function') {
-                try { await ensureChartLibraries(); } catch (_) {}
-            }
-            this.renderAuditOverviewCharts(scope);
-        },
-
-        renderAuditOverviewCharts(scope) {
-            const data = this.collectAuditOverviewData(scope);
-            const Chart = window.Chart;
-            if (!Chart) return;
-            ['aov-chart-dept', 'aov-chart-sev', 'aov-chart-mod', 'aov-chart-coverage', 'aov-chart-ownerSev', 'aov-chart-trend'].forEach(id => {
-                const c = Chart.getChart(id);
-                if (c) c.destroy();
-            });
-            const baseFont = { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif', size: 11 };
-
-            const showDeptChart = scope === 'all' || (Array.isArray(scope) && scope.length > 1);
-
-            // 1) 各部门稽核合格率 vs 覆盖率（双柱）
-            if (showDeptChart) {
-                const ctx = document.getElementById('aov-chart-dept')?.getContext('2d');
-                if (ctx) {
-                    const top = data.deptRows.slice(0, 12);
-                    new Chart(ctx, {
-                        type: 'bar',
-                        data: {
-                            labels: top.map(d => d.dept),
-                            datasets: [
-                                { label: '合格率%', data: top.map(d => d.total ? Math.round(d.ok / d.total * 100) : 0), backgroundColor: '#52c41a', borderRadius: 4 },
-                                { label: '覆盖率%（已稽核节点比例）', data: top.map(d => d.nodes ? Math.round(d.audited / d.nodes * 100) : 0), backgroundColor: '#1677ff', borderRadius: 4 },
-                                { label: '问题数', data: top.map(d => d.issues), backgroundColor: '#ff4d4f', borderRadius: 4, yAxisID: 'y1' },
-                            ]
-                        },
-                        options: {
-                            responsive: true, maintainAspectRatio: false,
-                            plugins: { legend: { position: 'top', labels: { font: { size: 11 } } } },
-                            scales: {
-                                y: { beginAtZero: true, max: 100, position: 'left', title: { display: true, text: '百分比 %', font: { size: 11 } }, grid: { color: '#f0f0f0' } },
-                                y1: { beginAtZero: true, position: 'right', title: { display: true, text: '问题数', font: { size: 11 } }, grid: { drawOnChartArea: false } },
-                                x: { ticks: { font: { size: 11 }, autoSkip: false, maxRotation: 30, minRotation: 30 } },
-                            },
-                        }
-                    });
-                }
-            }
-
-            // 2) 严重度分布饼图
-            const ctxSev = document.getElementById('aov-chart-sev')?.getContext('2d');
-            if (ctxSev) {
-                const sev = data.kpi.sev;
-                const total = sev.major + sev.normal + sev.minor;
-                new Chart(ctxSev, {
-                    type: 'doughnut',
-                    data: {
-                        labels: ['重大', '一般', '轻微'],
-                        datasets: [{
-                            data: [sev.major, sev.normal, sev.minor],
-                            backgroundColor: ['#ff4d4f', '#faad14', '#a0d911'],
-                            borderWidth: 2, borderColor: '#fff',
-                        }],
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false, cutout: '60%',
-                        plugins: {
-                            legend: { position: 'right', labels: { font: { size: 12 } } },
-                            tooltip: { callbacks: { label: (c) => `${c.label}: ${c.parsed} ${total ? `(${Math.round(c.parsed / total * 100)}%)` : ''}` } },
-                        },
-                    }
-                });
-            }
-
-            // 3) 模块问题 Top 10 柱图
-            const ctxMod = document.getElementById('aov-chart-mod')?.getContext('2d');
-            if (ctxMod) {
-                const top = data.moduleRows.filter(m => m.issues > 0).slice(0, 10);
-                new Chart(ctxMod, {
-                    type: 'bar',
-                    data: {
-                        labels: top.map(m => `${m.dept} · ${m.module}`),
-                        datasets: [{ label: '问题项', data: top.map(m => m.issues), backgroundColor: '#ff4d4f', borderRadius: 4 }],
-                    },
-                    options: {
-                        indexAxis: 'y',
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { display: false } },
-                        scales: {
-                            x: { beginAtZero: true, ticks: { stepSize: 1, font: { size: 11 } }, grid: { color: '#f0f0f0' } },
-                            y: { ticks: { font: { size: 11 } } },
-                        },
-                    }
-                });
-            }
-
-            // 4) 节点覆盖率甜甜圈
-            const ctxCov = document.getElementById('aov-chart-coverage')?.getContext('2d');
-            if (ctxCov) {
-                const k = data.kpi;
-                new Chart(ctxCov, {
-                    type: 'doughnut',
-                    data: {
-                        labels: ['已稽核节点', '未稽核节点'],
-                        datasets: [{
-                            data: [k.auditedNodes, Math.max(0, k.nodes - k.auditedNodes)],
-                            backgroundColor: ['#1677ff', '#f0f0f0'],
-                            borderWidth: 2, borderColor: '#fff',
-                        }],
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false, cutout: '72%',
-                        plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.label}: ${c.parsed}` } } },
-                    }
-                });
-            }
-
-            // 5) 责任部门 × 严重度 堆叠柱图
-            const ctxOwnerSev = document.getElementById('aov-chart-ownerSev')?.getContext('2d');
-            if (ctxOwnerSev) {
-                const top = data.ownerSevRows || [];
-                new Chart(ctxOwnerSev, {
-                    type: 'bar',
-                    data: {
-                        labels: top.map(r => r.owner),
-                        datasets: [
-                            { label: '重大', data: top.map(r => r.major), backgroundColor: '#ff4d4f', borderRadius: 4, stack: 's' },
-                            { label: '一般', data: top.map(r => r.normal), backgroundColor: '#faad14', borderRadius: 4, stack: 's' },
-                            { label: '轻微', data: top.map(r => r.minor), backgroundColor: '#a0d911', borderRadius: 4, stack: 's' },
-                            { label: '未分级', data: top.map(r => r.none), backgroundColor: '#bfbfbf', borderRadius: 4, stack: 's' },
-                        ]
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { position: 'top', labels: { font: baseFont } } },
-                        scales: {
-                            x: { stacked: true, ticks: { font: baseFont, autoSkip: false, maxRotation: 35, minRotation: 25 } },
-                            y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1, font: baseFont }, grid: { color: '#f0f0f0' } },
-                        },
-                    }
-                });
-            }
-
-            // 6) 月度活动趋势（已稽核节点数 + 问题数）
-            const ctxTrend = document.getElementById('aov-chart-trend')?.getContext('2d');
-            if (ctxTrend) {
-                const rows = data.trendRows || [];
-                new Chart(ctxTrend, {
-                    type: 'line',
-                    data: {
-                        labels: rows.map(r => r.month),
-                        datasets: [
-                            { label: '本月已稽核节点', data: rows.map(r => r.audited), borderColor: '#1677ff', backgroundColor: 'rgba(22,119,255,.12)', tension: 0.3, fill: true, pointRadius: 3 },
-                            { label: '本月新增问题', data: rows.map(r => r.issues), borderColor: '#ff4d4f', backgroundColor: 'rgba(255,77,79,.10)', tension: 0.3, fill: true, pointRadius: 3 },
-                        ]
-                    },
-                    options: {
-                        responsive: true, maintainAspectRatio: false,
-                        plugins: { legend: { position: 'top', labels: { font: baseFont } } },
-                        scales: {
-                            x: { ticks: { font: baseFont } },
-                            y: { beginAtZero: true, ticks: { stepSize: 1, font: baseFont }, grid: { color: '#f0f0f0' } },
-                        },
-                    }
-                });
-            }
-        },
-
-        showAuditOverviewView(scope) {
-            if (!this.isSpecialAdmin()) {
-                if (typeof showToast === 'function') showToast('稽核总览仅管理员可查看', 'error');
-                return;
-            }
-            try {
-                this.currentViewType = 'auditOverview';
-                this.currentAuditOverviewScope = scope || 'all';
-                this.currentDept = null;
-                document.querySelectorAll('#deptNav .nav-item, #deptNav .nav-org-row').forEach(el => el.classList.remove('active'));
-                ['btnOverview', 'btnPlan', 'btnOrgChart', 'btnAuditOverview'].forEach(id => {
-                    const el = document.getElementById(id);
-                    if (el) el.classList.toggle('active', id === 'btnAuditOverview');
-                });
-                document.getElementById('headerAddBtn').style.display = 'none';
-                const scopeLabel = (scope === 'all' || !scope) ? '全公司' : (Array.isArray(scope) ? scope.join(' / ') : scope);
-                document.getElementById('viewTitle').innerText = `🔍 稽核总览 · ${scopeLabel}`;
-                this.renderAuditOverviewPage(scope);
-            } catch (e) { console.error(e); }
-        },
-
-        async openPdfFolder(deptName) {
-            try {
-                document.getElementById('pdfFolderTitle').innerText = deptName ? `${deptName} 文件库` : `公司全局文件库`;
-                document.getElementById('pdfFolderBody').innerHTML = `<div class="dcc-ledger-loading">正在加载文件台账...</div>`;
-                document.getElementById('pdfFolderModal').showModal();
-
+                browser.querySelector('#pdfFolderTitle').textContent = deptName ? `${deptName}文件库` : '全局文件库';
+                browser.querySelector('#evLedgerCount').textContent = '';
+                body.innerHTML = '<div class="board-load-state" role="status"><i aria-hidden="true"></i>正在读取文件台账…</div>';
                 const params = new URLSearchParams();
-                if (deptName) params.set('dept', deptName);
+                if (deptName) params.set('dept', window.boardOrgNames.storageKey(deptName));
                 const res = await fetch('/api/dcc/files' + (params.toString() ? `?${params.toString()}` : ''), {
                     credentials: 'include',
                     cache: 'no-store',
                 });
                 let result = {};
                 try { result = await res.json(); } catch (_) {}
+                if (!active()) return;
                 if (!res.ok || result.ok === false) {
                     throw new Error(result.error || '文件库加载失败');
                 }
@@ -5744,6 +5092,7 @@
                 const packages = Array.isArray(result.packages)
                     ? result.packages
                     : (Array.isArray(result.items) ? result.items.map(item => ({
+                        ...item,
                         id: item.dccId || item.fileId || item.name,
                         fileName: item.name,
                         name: item.name,
@@ -5762,49 +5111,21 @@
                         attachments: [],
                     })) : []);
                 const fileCards = [];
-                const seenFileCards = new Set();
-                const normalizeFileCardDocKey = (value) => String(value || '')
-                    .trim()
-                    .toUpperCase()
-                    .replace(/[＿_]/g, '-')
-                    .replace(/[－–—]/g, '-')
-                    .replace(/\s+/g, '')
-                    .replace(/-?0[0-9]版$/i, '')
-                    .replace(/-?V\d+(?:\.\d+)*$/i, '');
-                const normalizeFileCardTitleKey = (value) => String(value || '')
-                    .trim()
-                    .toUpperCase()
-                    .replace(/[＿_]/g, '-')
-                    .replace(/[－–—]/g, '-')
-                    .replace(/\s+/g, '')
-                    .replace(/\.[A-Z0-9]+$/i, '')
-                    .replace(/-?0[0-9]版$/i, '')
-                    .replace(/-?V\d+(?:\.\d+)*$/i, '');
-                packages.forEach((pkg) => {
+                const seenLegacyItems = new Set();
+                packages.forEach(pkg => {
                     const mainFiles = Array.isArray(pkg.mainFiles) && pkg.mainFiles.length
-                        ? pkg.mainFiles
-                        : [pkg.mainFile].filter(Boolean);
+                        ? pkg.mainFiles : [pkg.mainFile].filter(Boolean);
                     if (!mainFiles.length) return;
                     const mainFile = mainFiles[0];
                     const fileName = pkg.fileName || pkg.name || mainFile.name || '';
-                    const rawStrongId = String(pkg.id || pkg.dccId || '').trim();
-                    const strongId = rawStrongId && rawStrongId !== 'legacy-pdf' ? rawStrongId : '';
-                    const fileId = String(mainFile.fileId || mainFile.id || '').trim();
-                    const docKey = normalizeFileCardDocKey(pkg.docNo || mainFile.docNo || mainFile.fileNo);
-                    const cardKey = docKey
-                        ? `doc:${normalizeFileCardDocKey(pkg.dept)}:${docKey}`
-                        : fileId
-                            ? `file:${fileId}`
-                            : [
-                                normalizeFileCardDocKey(pkg.dept),
-                                normalizeFileCardTitleKey(pkg.mountPath || pkg.mountPoint || `${pkg.module || ''}/${pkg.process || ''}`),
-                                normalizeFileCardTitleKey(fileName || mainFile.name),
-                                strongId ? `pkg:${strongId}` : '',
-                            ].join('|');
-                    if (seenFileCards.has(cardKey)) return;
-                    seenFileCards.add(cardKey);
+                    if (!Array.isArray(result.packages)) {
+                        const key = JSON.stringify([pkg.dept, pkg.module, pkg.process, pkg.docNo, fileName, mainFile.fileId, pkg.version]);
+                        if (seenLegacyItems.has(key)) return;
+                        seenLegacyItems.add(key);
+                    }
                     fileCards.push({
                         ...pkg,
+                        dept: window.boardOrgNames.displayName(pkg.dept),
                         fileName,
                         name: pkg.name || fileName,
                         mainFile,
@@ -5816,300 +5137,806 @@
                         ],
                     });
                 });
+                FileViews.resetPage('board-library');
                 this._pdfFolderPackages = fileCards;
-                this._pdfFolderDownloadFiles = [];
-
-                const downloadButton = (file) => {
-                    if (!file) return '<span class="dcc-muted">-</span>';
-                    if (file.fileId) {
-                        return `<a class="dcc-download" href="/api/attachments/${encodeURIComponent(file.fileId)}" target="_blank">下载</a>`;
+                this._pdfFolderIndex = -1;
+                const departments = [...new Set(fileCards.map(pkg => pkg.dept).filter(Boolean))].sort((a,b) => a.localeCompare(b, 'zh-CN'));
+                const department = !deptName && departments.length > 1
+                    ? `<select id="evDepartment" aria-label="按归属部门筛选" onchange="app.setLibraryDepartment(this.value);app.updateDirectorySelection('files')"><option value="">全部部门</option>${departments.map(name => `<option value="${escapeHTML(name)}">${escapeHTML(name)}</option>`).join('')}</select>` : '';
+                const gallery = FileViews.read('board-library') === 'grid';
+                const showBrowser = fileCards.length > 0 || !deptName;
+                body.innerHTML = showBrowser ? `
+                    <div class="ev-workspace" data-pane="list" data-presentation="${gallery ? 'gallery' : 'list'}">
+                        <section class="ev-ledger" aria-label="文件列表">
+                            <header class="ev-browser-toolbar">
+                                <label class="ev-search-wrap"><svg aria-hidden="true"><use href="#ev-search"/></svg><input class="ev-search" type="search" placeholder="搜索文件" title="搜索文件名、文号或附件" aria-label="搜索文件" oninput="app.filterDccFolder()"></label>
+                                <div class="ev-browse-options">
+                                    ${FileViews.control('board-library','文件显示方式')}
+                                    ${department}
+                                    ${this.dccToolsMenu('文件显示选项',`<label class="ev-sort"><span>排序</span>
+                                        <select aria-label="文件排序" onchange="app.filterDccFolder();app.closeDccTools(this.closest('.ev-menu'))"><option value="original">默认顺序</option><option value="name">按名称</option><option value="date">最近上传</option></select>
+                                    </label>`,'ev-display-menu')}
+                                </div>
+                            </header>
+                            <div class="ev-scroll"><div class="ev-record-format"></div>
+                            <div id="evLedgerEmpty" class="ev-empty" hidden>${fileCards.length ? '<p>没有匹配的文件</p><button type="button" class="btn btn-outline" onclick="app.clearDccSearch()">清除搜索</button>' : '暂无已挂载的文件'}</div></div>
+                            ${boardColumnFooter('board-library')}
+                        </section>
+                        <section id="evSourcePane" aria-label="文件详情"></section>
+                    </div>` : '<p class="ev-empty">暂无已挂载的文件</p>';
+                if (showBrowser) {
+                    FileViews.bind(body,'board-library',mode => this.switchDccFileView(mode === 'grid' ? 'gallery' : 'list'));
+                    for (const button of body.querySelectorAll('[data-file-mode]')) {
+                        button.dataset.fileView = button.dataset.fileMode === 'grid' ? 'gallery' : 'list';
                     }
-                    if (file.data) {
-                        const index = this._pdfFolderDownloadFiles.push(file) - 1;
-                        return `<a class="dcc-download" href="javascript:void(0)" onclick="downloadBlobFile(app._pdfFolderDownloadFiles[${index}].data, app._pdfFolderDownloadFiles[${index}].name)">下载</a>`;
-                    }
-                    return '<span class="dcc-muted">-</span>';
-                };
-
-                const fileTypeLabel = (file) => {
-                    const raw = String(file?.type || file?.role || file?.kind || file?.name || '文件').toLowerCase();
-                    if (raw.includes('pdf')) return 'PDF';
-                    if (raw.includes('excel') || raw.endsWith('.xlsx') || raw.endsWith('.xls')) return 'Excel';
-                    if (raw.includes('word') || raw.endsWith('.docx') || raw.endsWith('.doc')) return 'Word';
-                    if (raw.includes('image') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(raw)) return '图片';
-                    if (raw.includes('flow')) return '流程图';
-                    return '附件';
-                };
-
-                const cleanDate = (value) => String(value || '').slice(0, 10) || '-';
-                const renderMount = (pkg) => {
-                    const rawValues = pkg.mountPath ? [pkg.mountPath] : [pkg.module, pkg.process, pkg.mountPoint];
-                    const pieces = [];
-                    rawValues.forEach((value) => {
-                        String(value || '')
-                            .replace(/[>\\]+/g, '/')
-                            .split('/')
-                            .map(part => part.trim())
-                            .filter(part => part && part !== '-')
-                            .forEach((part) => {
-                                if (!pieces.includes(part)) pieces.push(part);
-                            });
+                    body.querySelector('.ev-scroll').addEventListener('click', event => {
+                        if (event.target.closest('.ev-table-attachments,.ev-table-download')) return;
+                        const row = event.target.closest('.ev-ledger-entry');
+                        if (row) this.showDccSourceData(Number(row.dataset.record), !event.target.closest('.ev-file-title'));
                     });
-                    return pieces.length ? pieces.join(' / ') : '-';
-                };
-                const renderAttachmentList = (attachments) => {
-                    if (!attachments.length) return '<div class="dcc-attachment-empty">无下挂附件</div>';
-                    return `
-                        <details class="dcc-attachments">
-                            <summary>下挂附件 ${attachments.length}</summary>
-                            <div class="dcc-attachment-list">
-                                ${attachments.map((file) => `
-                                    <div class="dcc-attachment-item">
-                                        <span class="dcc-file-type">${escapeHTML(fileTypeLabel(file))}</span>
-                                        <span class="dcc-attachment-name" title="${escapeHTML(file.name || '未命名附件')}">${escapeHTML(file.name || '未命名附件')}</span>
-                                        ${downloadButton(file)}
-                                    </div>
-                                `).join('')}
-                            </div>
-                        </details>
-                    `;
-                };
-                
-                let bodyHtml = '';
-                if (fileCards.length === 0) {
-                    bodyHtml = `<div class="dcc-ledger-empty">暂未发现任何已挂载的 DCC 文件</div>`;
-                } else {
-                    const rows = fileCards.map((pkg, index) => {
-                        const mainFile = pkg.mainFile || {};
-                        const attachments = Array.isArray(pkg.attachments) ? pkg.attachments : [];
-                        const fileName = pkg.fileName || pkg.name || mainFile.name || '未命名文件';
-                        return `
-                            <article class="dcc-ledger-row">
-                                <div class="dcc-ledger-file">
-                                    <a class="dcc-file-name" title="${escapeHTML(fileName)}">${escapeHTML(fileName)}</a>
-                                    ${renderAttachmentList(attachments)}
-                                </div>
-                                <div>${escapeHTML(pkg.docNo || '-')}</div>
-                                <div><span class="dcc-tag">${escapeHTML(pkg.level || '-')}</span></div>
-                                <div>${escapeHTML(pkg.dept || '-')}</div>
-                                <div>${escapeHTML(pkg.owner || mainFile.uploadedBy || '-')}</div>
-                                <div>${escapeHTML(cleanDate(pkg.effectiveDate || pkg.createdAt || mainFile.date))}</div>
-                                <div>${escapeHTML(pkg.version || '-')}</div>
-                                <div><span class="dcc-status">${escapeHTML(pkg.currentStatus || pkg.lifecycleStatus || '在用')}</span></div>
-                                <div class="dcc-mount" title="${escapeHTML(renderMount(pkg))}">${escapeHTML(renderMount(pkg))}</div>
-                                <div>${escapeHTML(cleanDate(pkg.uploadDate || pkg.uploadedAt || mainFile.date))}</div>
-                                <div class="dcc-operation">
-                                    ${downloadButton(mainFile)}
-                                </div>
-                            </article>
-                        `;
-                    }).join('');
+                    FileViews.bindPager(body, 'board-library', () => this.filterDccFolder());
+                    body.querySelector('.ev-search').value = initialQuery;
+                    if (!deptName && this._libraryDepartment) this.setLibraryDepartment(this._libraryDepartment, [...this._libraryDepartments]);
+                    else this.filterDccFolder();
 
-                    bodyHtml = `
-                        <div class="dcc-ledger-summary">共 ${fileCards.length} 份主文件。Excel、Word、图片、流程图显示在对应主文件下。</div>
-                        <div class="dcc-ledger-scroll">
-                            <div class="dcc-ledger-grid">
-                                <div class="dcc-ledger-head">
-                                    <span>文件名称</span>
-                                    <span>文件编号</span>
-                                    <span>层级</span>
-                                    <span>归属部门</span>
-                                    <span>Owner</span>
-                                    <span>生效时间</span>
-                                    <span>当前版本</span>
-                                    <span>当前状态</span>
-                                    <span>架构挂载点</span>
-                                    <span>上传时间</span>
-                                    <span>操作</span>
-                                </div>
-                                ${rows}
-                            </div>
-                        </div>
-                    `;
                 }
-                document.getElementById('pdfFolderBody').innerHTML = bodyHtml;
             } catch(e) {
+                if (!active()) return;
                 console.error(e);
-                document.getElementById('pdfFolderBody').innerHTML = `<div style="padding:50px; text-align:center; color:#ef4444;">${escapeHTML(e.message || '文件库加载失败')}</div>`;
-                showToast(e.message || '文件库加载失败', 'error');
+                body.innerHTML = `<div class="ev-empty ev-danger" role="alert"><strong>文件库加载失败</strong><p>${escapeHTML(e.message || '请重试')}</p><button type="button" class="btn btn-outline">重新加载</button></div>`;
+                body.querySelector('button').onclick = () => this.openPdfFolder(deptName, initialQuery);
             }
         },
 
-        showDccSourceData(index) {
-            const pkg = Array.isArray(this._pdfFolderPackages) ? this._pdfFolderPackages[index] : null;
-            if (!pkg) return showToast('未找到源数据', 'error');
-            const mainFile = pkg.mainFile || {};
-            const source = {
-                dept: pkg.dept || '',
-                module: pkg.module || '',
-                process: pkg.process || '',
-                moduleId: pkg.moduleId || '',
-                processId: pkg.processId || '',
-                dccId: pkg.dccId || pkg.id || '',
-                source: pkg.source || '',
-                legacy: !!pkg.legacy,
-                mountPath: pkg.mountPath || pkg.mountPoint || '',
-                fileId: mainFile.fileId || mainFile.id || '',
-                fileName: pkg.fileName || pkg.name || mainFile.name || '',
-                docNo: pkg.docNo || mainFile.docNo || mainFile.fileNo || '',
-                mainFiles: (pkg.mainFiles || []).map(file => ({
-                    id: file.id || '',
-                    fileId: file.fileId || '',
-                    name: file.name || '',
-                    role: file.role || file.kind || '',
-                })),
-                attachments: (pkg.attachments || []).map(file => ({
-                    id: file.id || '',
-                    fileId: file.fileId || '',
-                    name: file.name || '',
-                    role: file.role || file.kind || '',
-                })),
+        dccFileRecords(indices, fullList) {
+            const rows = indices.map(index => {
+                const pkg = this._pdfFolderPackages[index];
+                const name = pkg.fileName || pkg.mainFile.name || '未命名文件';
+                const label = displayFileName(name);
+                const title = this.dccLedgerLink(index, 'mainFiles', 0, label, 'ev-file-title');
+                const attrs = `class="ev-ledger-entry" data-record="${index}" data-dept="${escapeHTML(pkg.dept || '')}"`;
+                const select = `type="button" class="ev-location" aria-label="来源详情：${escapeHTML(label)}" aria-controls="evSourcePane"`;
+                if (!fullList) return `<article ${attrs}>${this.dccLedgerCardBody(name, title, pkg.docNo, pkg.version)}<button ${select}></button></article>`;
+                const nameCell = `<div class="ev-table-name"><button ${select}>${this.dccLedgerFileIcon(name)}</button>${title || escapeHTML(label)}</div>`;
+                return `<tr ${attrs}><td>${nameCell}${this.dccTableAttachments(pkg.attachments, index)}</td>${this.dccTableFields(pkg, index)}</tr>`;
+            }).join('');
+            if (!fullList) return `<div class="ev-records" ${boardGridAttrs("board-library")}>${rows}</div>`;
+            const columns = ['文件名称','文件编号','层级','归属部门','Owner','生效时间','当前版本','当前状态','架构挂载点','上传时间','操作'];
+            return `<table class="ev-file-table" aria-label="文件列表"><thead><tr>${columns.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody class="ev-records">${rows}</tbody></table>`;
+        },
+
+        dccTableFields(pkg, index) {
+            const main = pkg.mainFile;
+            const date = value => String(value || '').slice(0, 10) || '-';
+            const path = pkg.mountPath ? [pkg.mountPath] : [pkg.module, pkg.process, pkg.mountPoint];
+            const parts = path.flatMap(value => String(value || '').split(/[>\\/]+/)).map(part => part.trim()).filter(part => part && part !== '-');
+            const fields = [pkg.docNo, pkg.level, pkg.dept, pkg.owner || main.uploadedBy,
+                date(pkg.effectiveDate || pkg.createdAt || main.date), pkg.version, pkg.currentStatus || pkg.lifecycleStatus || '在用',
+                [...new Set(parts)].join(' / '), date(pkg.uploadDate || pkg.uploadedAt || main.date)];
+            const cells = fields.map(value => `<td>${escapeHTML(value || '-')}</td>`).join('');
+            return cells + `<td>${this.dccLedgerLink(index, 'mainFiles', 0, '下载', 'ev-table-download', '', true) || '-'}</td>`;
+        },
+
+        dccTableAttachments(files, index) {
+            if (!files.length) return '';
+            const items = files.map((file, offset) => {
+                const type = String(file.type || file.role || file.kind || file.name || '').toLowerCase();
+                const kind = type.includes('pdf') ? 'PDF' : /excel|\.xlsx?$/.test(type) ? 'Excel' :
+                    /word|\.docx?$/.test(type) ? 'Word' : /image|\.(png|jpe?g|gif|webp|bmp)$/.test(type) ? '图片' : type.includes('flow') ? '流程图' : '附件';
+                const name = displayFileName(file.name || '未命名附件');
+                const download = this.dccLedgerLink(index, 'attachments', offset, '下载', 'ev-table-download', '', true);
+                return `<li><span>${kind}</span><span>${escapeHTML(name)}</span>${download || '-'}</li>`;
+            }).join('');
+            return `<details class="ev-table-attachments"><summary>下挂附件 ${files.length}</summary><ul>${items}</ul></details>`;
+        },
+
+        switchDccFileView(mode) {
+            const workspace = document.querySelector('#pdfFolderBody .ev-workspace');
+            if (!workspace || !['list','gallery'].includes(mode) || workspace.dataset.presentation === mode) return;
+            workspace.dataset.presentation = mode;
+            workspace.querySelector('.ev-scroll').scrollLeft = 0;
+            this.filterDccFolder();
+            for (const button of workspace.querySelectorAll('[data-file-view]')) {
+                button.setAttribute('aria-pressed',String(button.dataset.fileView === mode));
+            }
+        },
+
+        dccLedgerCardBody(name, title, code, version) {
+            return `<div class="ev-ledger-row">
+                ${this.dccLedgerFileIcon(name)}
+                <div class="ev-file-info">${title || `<strong title="${escapeHTML(displayFileName(name))}">${escapeHTML(displayFileName(name))}</strong>`}
+                    <span class="ev-card-meta">
+                        <span class="ev-code" title="${escapeHTML(code || '未登记文号')}">${escapeHTML(code || '—')}</span>
+                        <span class="ev-version" title="${escapeHTML(version || '未标版本')}">${escapeHTML(version || '—')}</span>
+                    </span>
+                </div></div>`;
+        },
+
+        dccLedgerFileIcon(name) {
+            const extension = (String(name).match(/\.([A-Za-z0-9]{1,6})$/)?.[1] || '').toLowerCase();
+            const type = ['csv','xlsx','xls'].includes(extension) ? 'sheet' : ['png','jpg','jpeg','svg','webp'].includes(extension) ? 'image' : extension==='pdf' ? 'pdf' : 'doc';
+            const symbol = type === 'pdf' ? 'doc' : type;
+            return `<span class="ev-record-icon" data-kind="${type}" aria-hidden="true"><svg><use href="#ev-${symbol}"/></svg><b>${escapeHTML(extension.toUpperCase() || 'FILE')}</b></span>`;
+        },
+
+        dccLedgerLink(index, group, offset, label, style, icon = '', download = false) {
+            const file = this._pdfFolderPackages[index]?.[group]?.[offset];
+            const text = (icon ? `<svg aria-hidden="true"><use href="#ev-${icon}"/></svg>` : '') + escapeHTML(label);
+            if (file?.fileId) {
+                const action = download ? `download="${escapeHTML(file.name || '')}"` : 'target="_blank" rel="noopener"';
+                return `<a class="${style}" title="${escapeHTML(label)}" href="/api/attachments/${encodeURIComponent(file.fileId)}" ${action}>${text}</a>`;
+            }
+            if (file?.data) return `<button type="button" class="${style}" title="${escapeHTML(label)}" onclick="app.downloadDccLedgerFile(${index},'${group}',${offset})">${text}</button>`;
+            return '';
+        },
+
+        downloadDccLedgerFile(index, group, offset) {
+            const file = this._pdfFolderPackages[index]?.[group]?.[offset];
+            if (file?.data) downloadBlobFile(file.data, file.name);
+        },
+
+        clearDccSearch() {
+            const input = document.querySelector('#pdfFolderBody input[type="search"]');
+            if (!input) return;
+            input.value = '';
+            const dept = document.getElementById('evDepartment');
+            if (dept) dept.value = '';
+            if (this.currentViewType === 'files') { this.setLibraryDepartment(''); this.updateDirectorySelection('files'); }
+            else this.filterDccFolder();
+            input.focus();
+        },
+
+        filterDccFolder() {
+            const body = document.getElementById('pdfFolderBody');
+            const query = body.querySelector('.ev-search')?.value.trim().toLowerCase() || '';
+            const departments = this._fileBrowser.dataset.libraryScope === 'global' ? this._libraryDepartments : null;
+            const packages = this._pdfFolderPackages;
+            const order = body.querySelector('.ev-sort select')?.value || 'original';
+            const indices = [];
+            packages.forEach((pkg, index) => {
+                if (departments && !departments.has(pkg.dept)) return;
+                if (query) {
+                    const search = [pkg.fileName, pkg.docNo, pkg.dept, pkg.mountPath || pkg.mountPoint,
+                        ...pkg.attachments.map(file => file.name)].filter(Boolean).join(' ').toLowerCase();
+                    if (!search.includes(query)) return;
+                }
+                indices.push(index);
+            });
+            if (order === 'name') {
+                const collator = new Intl.Collator('zh-CN', {numeric:true});
+                indices.sort((a,b) => collator.compare(packages[a].fileName, packages[b].fileName) || a-b);
+            } else if (order === 'date') {
+                const date = pkg => {
+                    const stamp = Date.parse(pkg.uploadDate || pkg.uploadedAt || pkg.mainFile?.date || '');
+                    return Number.isFinite(stamp) ? stamp : -Infinity;
+                };
+                indices.sort((a,b) => date(packages[b])-date(packages[a]) || a-b);
+            }
+            const key = JSON.stringify([boardFileAccount(), query, order, ...(departments || [])]);
+            const page = FileViews.pageWindow('board-library', indices.length, key);
+            const visible = indices.slice(page.start, page.end);
+            const workspace = body.querySelector('.ev-workspace');
+            workspace.querySelector('.ev-record-format').innerHTML = this.dccFileRecords(visible, workspace.dataset.presentation === 'list');
+            workspace.querySelector('.board-file-density').outerHTML = boardColumnFooter('board-library', page);
+            workspace.querySelector('.ev-scroll').scrollTop = 0;
+            document.getElementById('evLedgerCount').textContent = (query || departments) && indices.length ? `${indices.length} 份文件` : '';
+            document.getElementById('evLedgerEmpty').hidden = !!indices.length;
+            const current = visible.includes(this._pdfFolderIndex) ? this._pdfFolderIndex : visible[0];
+            if (current !== undefined) this.showDccSourceData(current, false);
+            else {
+                this._pdfFolderIndex = -1;
+                const panel = document.getElementById('evSourcePane');
+                panel.replaceChildren();
+                body.querySelector('.ev-workspace').dataset.pane = 'list';
+            }
+        },
+
+        showDccSourceData(index, openDetail = true) {
+            const pkg = this._pdfFolderPackages[index];
+            if (!pkg) return;
+            const body = document.getElementById('pdfFolderBody');
+            const pane = document.getElementById('evSourcePane');
+            this._pdfFolderIndex = index;
+            body.querySelectorAll('[data-record]').forEach(entry => {
+                const selected = Number(entry.dataset.record) === index;
+                entry.classList.toggle('is-selected', selected);
+                entry.querySelector('.ev-location').setAttribute('aria-current',String(selected));
+            });
+            const name = pkg.fileName || pkg.mainFile.name || '未命名文件';
+            const status = pkg.currentStatus || pkg.lifecycleStatus || '在用';
+            const mount = pkg.mountPath || pkg.mountPoint || [pkg.module,pkg.process].filter(x => x && x !== '-').join(' / ');
+            const source = {dcc:'节点文件包', 'legacy-module':'历史模块附件', 'legacy-process':'历史流程附件'}[pkg.source] || pkg.source;
+            const effective = pkg.effectiveDate || pkg.createdAt;
+            const uploaded = pkg.uploadDate || pkg.uploadedAt || pkg.mainFile.date;
+            const dates = effective && effective === uploaded ? {'生效及上传':effective} : {'生效日期':effective, '上传日期':uploaded};
+            const fields = Object.entries({'归属部门':pkg.dept,'文件层级':pkg.level,'负责人':pkg.owner || pkg.mainFile.uploadedBy, ...dates})
+                .map(([key,value]) => `<div><dt>${key}</dt><dd>${escapeHTML(value || '—')}</dd></div>`).join('');
+            const node = pkg.moduleId && this.getDccNode({moduleId:pkg.moduleId, pId:pkg.processId});
+            const related = (group, title, icon) => {
+                if (!pkg[group].length) return '';
+                const items = pkg[group].map((file, offset) => {
+                    const label = displayFileName(file.name);
+                    return `<li>${this.dccLedgerLink(index,group,offset,label,'ev-link','open') || escapeHTML(label)}</li>`;
+                }).join('');
+                return `<section class="ev-related"><h4><svg aria-hidden="true"><use href="#ev-${icon}"/></svg>${title} <span>${pkg[group].length}</span></h4><ul>${items}</ul></section>`;
             };
-            alert(JSON.stringify(source, null, 2));
+            pane.innerHTML = `<div class="ev-inspector">
+                <button class="ev-list-back" type="button" onclick="app.returnToDccList()"><svg aria-hidden="true"><use href="#ev-back"/></svg>文件列表</button>
+                <header class="ev-record-header">
+                    <div class="ev-identity-type">${this.dccLedgerFileIcon(name)}<span class="ev-status">${escapeHTML(status)}</span></div>
+                    <h3 tabindex="-1">${escapeHTML(displayFileName(name))}</h3>
+                    <div class="ev-record-identity"><span class="ev-code">${escapeHTML(pkg.docNo || '未登记文号')}</span><span class="ev-version">${escapeHTML(pkg.version || '未标版本')}</span>${this.dccLedgerLink(index,'mainFiles',0,'打开文件','ev-open','open') || '<span class="ev-version">暂无原文件</span>'}</div>
+                </header>
+                <div class="ev-source"><dl class="ev-facts" aria-label="文件信息">${fields}</dl></div>
+                <section class="ev-origin"><h4><svg aria-hidden="true"><use href="#ev-link"/></svg>来源位置</h4>
+                    <div><span>${source && !(node && source === '节点文件包') ? `${escapeHTML(source)} · ` : ''}${escapeHTML(mount || '未登记')}</span>${node ? `<button class="ev-link" data-module="${escapeHTML(pkg.moduleId)}" data-process="${escapeHTML(pkg.processId || '')}" onclick="app.openDccManager(this.dataset.module,this.dataset.process)">节点文件包<span aria-hidden="true"> ›</span></button>` : ''}</div></section>
+                ${related('attachments','附件','clip')}${related('versionHistory','历史版本','clock')}
+                </div>`;
+            pane.scrollTop = 0;
+            if (openDetail) {
+                body.querySelector('.ev-workspace').dataset.pane = 'detail';
+                if (this.isCompactFileBrowser()) pane.querySelector('h3').focus({preventScroll:true});
+            }
+        },
+
+        returnToDccList() {
+            const body = document.getElementById('pdfFolderBody');
+            body.querySelector('.ev-workspace').dataset.pane = 'list';
+            body.querySelector(`[data-record="${this._pdfFolderIndex}"] .ev-location`)?.focus({preventScroll:true});
+        },
+
+        showDeptMatches(button) {
+            const workspace = button.closest('.structure-workspace');
+            const panel = workspace.querySelector('.structure-matches');
+            const kind = button.dataset.kind, value = button.dataset.value;
+            const wasOpen = button.getAttribute('aria-pressed') === 'true';
+            workspace.querySelectorAll('[data-match]').forEach(item => item.setAttribute('aria-pressed', String(item === button && !wasOpen)));
+            panel.hidden = wasOpen;
+            if (wasOpen) return;
+            const rows = [];
+            const add = (module, process, title, meta, files = false) => {
+                const action = files ? 'app.openPdfManager(this.dataset.mid,this.dataset.pid||null)' : 'app.navigateToProcess(this.dataset.mid,this.dataset.pid||null)';
+                rows.push(`<li><button class="structure-link-row" data-mid="${escapeHTML(module.id)}" data-pid="${escapeHTML(process?.id ?? '')}" onclick="${action}"><span>${escapeHTML(title)}</span><small>${escapeHTML(meta)} ›</small></button></li>`);
+            };
+            const modules = (this.data.arch || []).filter(module => module.dept === this.currentDept);
+            for (const module of modules) {
+                const processes = Array.isArray(module.subs) ? module.subs : [];
+                if (kind === 'module') add(module,null,module.l1,`${processes.length} 个流程`);
+                for (const node of [module,...processes]) {
+                    const isProcess = node !== module;
+                    const title = isProcess ? node.l2 : node.l1;
+                    const process = isProcess ? node : null;
+                    const path = isProcess ? module.l1 : '业务模块';
+                    if (kind === 'main' || kind === 'attachment' || (kind === 'level' && value === 'L4')) {
+                        const parts = this.countDccFileParts(node);
+                        const count = kind === 'main' ? parts.main : parts.attachments;
+                        if (count) add(module,process,title,`${path} · ${count} 份${kind === 'main' ? '主文件' : '附件'}`,true);
+                    }
+                    const status = ['已发布','已定稿','梳理中'].includes(node.status) ? node.status : '未开始';
+                    const matchingProcess = isProcess && (kind === 'process' ||
+                        (kind === 'status' && status === value) ||
+                        (kind === 'sipoc' && Array.isArray(node.sipoc?.steps) && node.sipoc.steps.some(step => String(step?.p || '').trim())));
+                    if (matchingProcess || (kind === 'level' && node.level === value)) add(module,process,title,path);
+                }
+            }
+            const source = button.dataset.title || value;
+            panel.innerHTML = `<header><h3 tabindex="-1">${escapeHTML(source)}明细</h3><button class="btn btn-outline btn-small" onclick="app.closeDeptMatches(this)">收起明细</button></header>
+                ${rows.length ? `<ul>${rows.join('')}</ul>` : '<div class="structure-empty">暂无匹配记录</div>'}`;
+            panel.scrollIntoView({block:'nearest'});
+            panel.querySelector('h3').focus({preventScroll:true});
+        },
+
+        closeDeptMatches(button) {
+            const workspace = button.closest('.structure-workspace');
+            const selected = workspace.querySelector('[data-match][aria-pressed=true]');
+            workspace.querySelector('.structure-matches').hidden = true;
+            selected?.setAttribute('aria-pressed','false');
+            selected?.focus();
         },
 
         renderDeptView() {
-            try {
-                const container = document.getElementById('mainContent');
-                const deptData = Array.isArray(this.data.arch)
-                    ? this.data.arch.filter(m => m.dept === this.currentDept)
-                    : [];
-                const stats = this.calcStats(deptData);
-                const viewLabel = '部门数据概览';
-                const auditOverviewButton = this.isSpecialAdmin() ? `<button class="btn btn-outline btn-small" onclick="app.openAuditOverview('${escapeJSStr(this.currentDept)}')" style="margin-right:8px;">📊 稽核总览</button>` : '';
-                const pdfButton = `<button class="btn btn-outline btn-small" onclick="app.openPdfFolder('${escapeJSStr(this.currentDept)}')">📂 部门 PDF 文件库</button>`;
-                
-                const maxLevel = Math.max(stats.l1, stats.l2, stats.l3, stats.l4, 1);
-                const maxStatus = Math.max(stats.published, stats.done, stats.doing, stats.todo, 1);
-                const flowItems = [
-                    { label: '管控节点', value: stats.total, sub: 'L2/L3' },
-                    { label: '业务模块', value: stats.moduleTotal, sub: '架构' },
-                    { label: '流程文件', value: stats.flowTotal, sub: '业务流' },
-                    { label: 'SIPOC', value: stats.sipocDone, sub: '已梳理' },
-                    { label: '主文件', value: stats.dccMain, sub: 'DCC' },
-                    { label: '下挂附件', value: stats.dccAttachments, sub: 'L4' },
-                    { label: '正式发布', value: stats.published, sub: '生效' },
-                ];
-                
-                const dashHtml = `
-                    <div class="dashboard-panel">
-                        <div class="dash-header">
-                            <span>📈 ${viewLabel}</span>
-                            <div style="display:flex; gap:0; align-items:center;">${auditOverviewButton}${pdfButton}</div>
-                        </div>
-                        <div class="dash-body compact-dash-body">
-                            <div class="dept-flow-strip">
-                                ${flowItems.map(item => `
-                                    <div class="dept-flow-item">
-                                        <strong>${item.value}</strong>
-                                        <span>${item.label}</span>
-                                        <em>${item.sub}</em>
-                                    </div>
-                                `).join('')}
-                            </div>
-                            <div class="dept-bars">
-                                <div class="dept-bar-panel">
-                                    <div class="chart-label">状态分布</div>
-                                    ${this.getBarRow('已发布', stats.published, maxStatus, '#10b981')}
-                                    ${this.getBarRow('已定稿', stats.done, maxStatus, '#3b82f6')}
-                                    ${this.getBarRow('梳理中', stats.doing, maxStatus, '#f59e0b')}
-                                    ${this.getBarRow('未开始', stats.todo, maxStatus, '#cbd5e1')}
-                                </div>
-                                <div class="dept-bar-panel">
-                                    <div class="chart-label">文件层级结构分布</div>
-                                    ${this.getBarRow('L1', stats.l1, maxLevel, '#8b5cf6')}
-                                    ${this.getBarRow('L2', stats.l2, maxLevel, '#f59e0b')}
-                                    ${this.getBarRow('L3', stats.l3, maxLevel, '#10b981')}
-                                    ${this.getBarRow('L4', stats.l4, maxLevel, '#6366f1')}
-                                </div>
-                            </div>
-                        </div>
+            const modules = (this.data.arch || []).filter(m => m.dept === this.currentDept);
+            const stats = this.calcStats(modules);
+            const metricButton = (label, count, unit, kind, value = label, maximum = null) => {
+                const bar = maximum === null ? '' : `<span class="dept-quantity-bar" aria-hidden="true"><i style="width:${maximum ? Math.min(100,100*count/maximum) : 0}%"></i></span>`;
+                return `<button data-match aria-controls="deptMetricMatches" data-kind="${kind}" data-title="${label}" data-value="${value}" aria-pressed="false" onclick="app.showDeptMatches(this)"><span>${label}</span>${bar}<strong>${count} <small>${unit}</small></strong></button>`;
+            };
+            const levels = [['L1',stats.l1],['L2',stats.l2],['L3',stats.l3],['L4',stats.l4]];
+            const states = [['已发布',stats.published],['已定稿',stats.done],['梳理中',stats.doing],['未开始',stats.todo]];
+            const statusStrip = `<span class="dept-status-strip" aria-hidden="true">${states.map(([,count],i) => count ? `<i data-state="${i}" style="flex-grow:${count}"></i>` : '').join('')}</span>`;
+            const bars = (values, kind, unit) => {
+                const max = Math.max(...values.map(entry => entry[1]), 1);
+                return values.map(([label, count]) => `<button class="structure-bar" data-match aria-controls="deptMetricMatches" data-kind="${kind}" data-value="${label}" aria-pressed="false" onclick="app.showDeptMatches(this)"><span>${label}</span><meter aria-hidden="true" min="0" max="${max}" value="${count}"></meter><strong>${count} ${unit}</strong></button>`).join('');
+            };
+            const dept = escapeHTML(this.currentDept);
+            document.getElementById('mainContent').innerHTML = `
+                <section class="structure-workspace dept-workspace" data-dept-section="${this._structureState?.deptSection || 'directory'}" data-pane="${this._structureState?.pane === 'detail' ? 'detail' : 'list'}">
+                    <div class="dept-workbar"><div class="dept-view-switch" role="group" aria-label="部门视图">
+                        <button type="button" data-dept-section="directory" onclick="app.setDeptSection('directory')">业务流程</button>
+                        <button type="button" data-dept-section="statistics" onclick="app.setDeptSection('statistics')">数据概况</button>
+                        <button type="button" class="dept-map-trigger" aria-haspopup="dialog" aria-controls="mindMapModal" onclick="app.showMindMap()"><svg class="board-icon" aria-hidden="true"><use href="#bi-organization"/></svg>架构图</button>
+                    </div>${this.contextActions('部门工具', `
+                        <button type="button" aria-label="部门 PDF 文件库" data-dept="${dept}" onclick="app.openPdfFolder(this.dataset.dept)">部门文件库</button>
+                        ${this.isSpecialAdmin() ? `<button type="button" onclick="app.openModal('addL1')">新增业务模块</button>` : ''}`)}
                     </div>
-                `;
-
-                let gridHtml = '<div class="arch-grid">';
-                if (deptData.length === 0) {
-                    gridHtml += `<div style="grid-column:1/-1; text-align:center; padding:60px; color:#94a3b8; border:2px dashed #e2e8f0; border-radius:12px;"><div>暂无业务模块，请点击右上角新增</div></div>`;
-                } else {
-                    deptData.forEach(m => {
-                        const mDccCount = this.countDccFiles(m);
-                        const mHasPdf = mDccCount > 0;
-                        
-                        gridHtml += `
-                            <div class="module-card" id="module-${m.id}">
-                                <div class="module-header">
-                                    <div class="module-title">
-                                        📦 ${escapeHTML(m.l1)} 
-                                        <span class="pi-badge" style="margin-left: 8px; cursor: pointer;" onclick="app.openModal('editL1', {moduleId: '${m.id}'})">${escapeHTML(m.level || 'L1')}</span>
-                                    </div>
-                                    <div class="module-actions">
-                                        <button class="btn-icon" title="${mHasPdf ? '查看 DCC 文件库' : '进入 DCC 文件库'}" onclick="app.openPdfManager('${m.id}', null)" style="color:${mHasPdf?'var(--success)':''};">📚</button>
-                                        <button class="btn-icon" title="编辑模块属性" onclick="app.openModal('editL1', {moduleId: '${m.id}'})">✏️</button>
-                                        <button class="btn-icon" title="新增下级流程" onclick="app.openModal('addProcess', {moduleId: '${m.id}'})">➕</button>
-                                        <button class="btn-icon del-icon" title="删除模块" onclick="app.deleteModule('${m.id}')">🗑️</button>
-                                    </div>
-                                </div>
-                                <div class="module-body">
-                                    ${(Array.isArray(m.subs) && m.subs.length > 0) ? '' : '<div style="font-size:12px;color:#cbd5e1;text-align:center;">暂无下级流程文件</div>'}
-                                    ${(Array.isArray(m.subs) ? m.subs : []).map(s => {
-                                        const statusClass = s.status === '已发布' ? 'c-published' : (s.status === '已定稿' ? 'c-done' : (s.status === '梳理中' ? 'c-draft' : 'c-todo'));
-                                        const dotColor = s.status === '已发布' ? '#10b981' : (s.status === '已定稿' ? '#3b82f6' : (s.status === '梳理中' ? '#f59e0b' : '#cbd5e1'));
-                                        const hasSipoc = s.sipoc && Array.isArray(s.sipoc.steps) && s.sipoc.steps.some(step => step.p && String(step.p).trim() !== '');
-	                                        const dccCount = app.countDccFiles(s);
-	                                        const hasDoc = dccCount > 0;
-	                                        const pendingCount = Array.isArray(s.todos) ? s.todos.filter(t => !t.done).length : 0;
-	                                        const auditIssueCount = app.countExecutionAuditIssues(s);
-
-	                                        return `
-	                                        <div class="process-item" id="process-${s.id}" onclick="window.__specialBoardReadOnly ? app.openPdfManager('${m.id}', '${s.id}') : app.openModal('editProcess', {moduleId: '${m.id}', pId: '${s.id}'})">
-	                                            <div class="pi-delete" onclick="event.stopPropagation(); app.deleteProcess('${m.id}', '${s.id}')">🗑️</div>
-	                                            <div class="pi-header">
-	                                                <div class="pi-title-box">
-	                                                    <div class="pi-title">${escapeHTML(s.l2)}</div>
-	                                                    <button class="btn-sipoc" onclick="event.stopPropagation(); app.openModal('sipoc', {moduleId: '${m.id}', pId: '${s.id}'})">⚡ SIPOC</button>
-	                                                    <button class="btn-doc ${hasDoc ? 'has-doc' : ''}" onclick="event.stopPropagation(); app.openPdfManager('${m.id}', '${s.id}')">📚 DCC ${hasDoc ? `<span class="todo-badge">${dccCount}</span>` : ''}</button>
-	                                                    <button class="btn-todo ${pendingCount > 0 ? 'has-todo' : ''}" onclick="event.stopPropagation(); app.openModal('todo', {pId: '${s.id}'})">📌 待办 ${pendingCount > 0 ? `<span class="todo-badge">${pendingCount}</span>` : ''}</button>
-	                                                    <button class="btn-audit ${auditIssueCount > 0 ? 'has-issue' : ''}" onclick="event.stopPropagation(); app.openModal('executionAudit', {moduleId: '${m.id}', pId: '${s.id}'})">稽核${auditIssueCount > 0 ? `<span class="audit-badge">${auditIssueCount}</span>` : ''}</button>
-	                                                </div>
-	                                            </div>
-                                            <div class="pi-meta">
-                                                <div class="status-pill ${statusClass}"><div class="status-dot" style="background:${dotColor}"></div> ${escapeHTML(s.status)}</div>
-                                                <div class="pi-badge" onclick="event.stopPropagation(); app.openModal('editProcess', {moduleId: '${m.id}', pId: '${s.id}'})">${escapeHTML(s.level || 'L3')}</div>
-                                            </div>
-                                            <div class="pi-progress"><div class="pi-fill" style="width:${s.progress}%; background:${s.progress===100?'var(--success)':'var(--primary)'}"></div></div>
-                                        </div>`;
-                                    }).join('')}
-                                </div>
+                    <section class="structure-panel dept-summary">
+                        <header><h3>流程覆盖</h3></header>
+                        <div class="structure-metrics">
+                            <div class="dept-process-metrics">
+                                ${metricButton('流程文件',stats.flowTotal,'个','process','流程文件',stats.flowTotal)}
+                                ${metricButton('已梳理 SIPOC',stats.sipocDone,'个','sipoc','已梳理 SIPOC',stats.flowTotal)}
+                                ${metricButton('正式发布',stats.published,'个','status','已发布',stats.flowTotal)}
                             </div>
-                        `;
-                    });
-                }
-                gridHtml += '</div>'; container.innerHTML = dashHtml + gridHtml;
-            } catch(err) {
-                console.error("Dept render error:", err);
-                document.getElementById('mainContent').innerHTML = `<div style="padding:50px; text-align:center; color:var(--danger); font-weight:bold;">渲染部门数据失败，发现破损旧数据：<br>${err.message}</div>`;
+                            <div class="dept-support-metrics">
+                                ${metricButton('业务模块',stats.moduleTotal,'个','module')}${metricButton('DCC 主文件',stats.dccMain,'份','main')}
+                                ${metricButton('管控节点',stats.total,'个','process')}${metricButton('下挂附件',stats.dccAttachments,'份','attachment')}
+                            </div>
+                        </div>
+                        <details class="structure-distribution"><summary>流程状态与文件层级<span class="dept-status-preview" title="流程状态分布">${statusStrip}</span></summary><div><section><h4>流程状态</h4>
+                            ${statusStrip}
+                            <div class="dept-state-key">${bars(states,'status','个')}</div></section><section><h4>文件层级</h4>${bars(levels,'level','项')}</section></div></details>
+                    </section>
+                    <section id="deptMetricMatches" class="structure-panel structure-matches" aria-label="数据明细" hidden></section>
+                    <div class="structure-split dept-modules board-record-workspace">
+                        <section class="structure-panel structure-master board-record-browser">
+                            <header><h3>业务模块</h3>${FileViews.control("board-department","部门文件视图")}
+                                <select id="deptFileScope" aria-label="按业务模块或流程查看" title="按业务模块或流程查看"><option value="">全部业务模块</option></select>
+                            </header>
+                            <div class="structure-list-scroll dept-file-list" role="region" aria-label="业务模块与流程文件">
+                                <div class="dept-file-groups"></div>
+                                <p class="ev-empty" hidden>暂无挂载文件</p>
+                            </div>
+                            ${boardColumnFooter("board-department")}
+                        </section>
+                        <section class="structure-panel structure-module-detail structure-detail-pane board-record-inspector" aria-label="所选对象属性" id="deptModuleDetail"></section>
+                    </div>
+                </section>`;
+            if (!modules.length) document.querySelector('.structure-workspace').dataset.pane = 'list';
+            this.setDeptSection(this._structureState?.deptSection || 'directory');
+            this.renderDepartmentDirectory(modules);
+            FileViews.layout(document, "board-department", ".dept-file-list");
+            document.querySelector('.dept-file-list').scrollTop = this._structureState?.listScroll || 0;
+        },
+
+        setDeptSection(section) {
+            const workspace = document.querySelector('.dept-workspace');
+            if (!workspace) return;
+            this._structureState.deptSection = section;
+            workspace.dataset.deptSection = section;
+            workspace.querySelectorAll('.dept-view-switch [data-dept-section]').forEach(button => {
+                button.setAttribute('aria-pressed',String(section === button.dataset.deptSection));
+            });
+        },
+
+        departmentMounts(node) {
+            return this.getDccFilePackages(node).flatMap(pkg => ['mainFiles','attachments'].flatMap(field =>
+                this.getDccPackageFiles(pkg,field).map(file => ({pkg,file,group:field==='mainFiles'?'main':'attachment',key:[pkg.id,field,file.id]}))));
+        },
+
+        renderDepartmentDirectory(modules) {
+            const list = document.querySelector('.dept-file-list');
+            const scope = document.getElementById('deptFileScope');
+            const state = this._structureState;
+            this._deptRecords = new Map();
+            const register = (module, process, mount) => {
+                const kind = mount ? 'file' : process ? 'process' : 'module';
+                const path = [String(module.id),process ? String(process.id) : null];
+                const nodeKey = JSON.stringify(path);
+                const key = mount ? JSON.stringify([...path,...mount.key]) : nodeKey;
+                const name = mount ? displayFileName(mount.file.name || mount.pkg.title) : process ? process.l2 : module.l1;
+                const record = {key,nodeKey,kind,name,module,process,mount};
+                this._deptRecords.set(key,record);
+                return record;
+            };
+            const moduleList = modules.map(module => {
+                const makeNode = process => ({
+                    record:register(module,process,null),
+                    files:this.departmentMounts(process || module).map(mount => register(module,process,mount))
+                });
+                return {root:makeNode(null), processes:(Array.isArray(module.subs) ? module.subs : []).map(makeNode)};
+            });
+            const option = ({record}) => `<option value="${escapeHTML(record.key)}" data-kind="${record.kind}" title="${escapeHTML(record.name)}">${escapeHTML(record.name)}</option>`;
+            scope.insertAdjacentHTML('beforeend',moduleList.map(({root,processes}) =>
+                `<optgroup label="${escapeHTML(root.record.name)}">${[root,...processes].map(option).join('')}</optgroup>`).join(''));
+            scope.hidden = !modules.length;
+            scope.onchange = () => this.showDepartmentFileScope(scope.value, null, Boolean(scope.value));
+            this._deptFileGroups = moduleList;
+            list.onclick = event => {
+                const button = event.target.closest('[data-dept-key]');
+                if (button) this.selectDepartmentRecord(button.dataset.deptKey, true);
+            };
+            FileViews.bindPager(list.parentElement, 'board-department', () => {
+                this.showDepartmentFileScope(state.fileScope, null, false);
+                list.scrollTop = 0;
+            });
+            this.showDepartmentFileScope(state.fileScope, state.recordKey, false);
+        },
+
+        showDepartmentFileScope(scopeKey, selectedKey, reveal) {
+            const scope = this._deptRecords.get(scopeKey);
+            const list = document.querySelector('.dept-file-list');
+            this._structureState.fileScope = scope?.key || '';
+            document.getElementById('deptFileScope').value = this._structureState.fileScope;
+            const groups = this._deptFileGroups.filter(({root}) => !scope || scope.module === root.record.module)
+                .map(({root, processes}) => ({
+                    root, files:scope?.process ? [] : root.files,
+                    processes:processes.filter(({record}) => !scope?.process || scope.process === record.process)
+                }));
+            const total = groups.reduce((count, group) =>
+                count + group.files.length + group.processes.reduce((n, process) => n + process.files.length, 0), 0);
+            const key = JSON.stringify([boardFileAccount(), this.currentDept, scope?.key || '']);
+            const page = FileViews.pageWindow('board-department', total, key);
+            const onPage = new Map();
+            let offset = 0;
+            const slice = files => {
+                const start = offset;
+                offset += files.length;
+                return files.slice(Math.max(0, page.start-start), Math.max(0, page.end-start));
+            };
+            // Keep nodes without files selectable on the page nearest their position in the hierarchy.
+            const showEmpty = () => !total || (Math.min(offset,total-1) >= page.start && Math.min(offset,total-1) < page.end);
+            const fileCards = (files, grid = false) => {
+                if (!files.length) return '';
+                return `<div class="dept-file-cards" ${grid ? boardGridAttrs("board-department") : ""}>${files.map(({name,key,mount}) => {
+                    const {file,pkg,group} = mount;
+                    const code = file.docNo || file.fileNo || (group==='main' && pkg.docNo);
+                    const version = file.version || (group==='main' && pkg.version);
+                    const label = escapeHTML([name,code,version].filter(Boolean).join(' · '));
+                    return `<button type="button" class="dept-file-name" data-kind="file" data-dept-key="${escapeHTML(key)}"
+                        title="${escapeHTML(name)}" aria-label="${label}" aria-controls="deptModuleDetail" aria-pressed="false">
+                        <svg class="board-icon" aria-hidden="true"><use href="#ev-doc"/></svg>${FileViews.glyph}<span class="dept-file-label">${escapeHTML(name)}</span><small class="dept-file-code">${escapeHTML([code,version].filter(Boolean).join(" · "))}</small></button>`;
+                }).join('')}</div>`;
+            };
+            const heading = record => `<button type="button" class="dept-group-record" data-kind="${record.kind}" data-dept-key="${escapeHTML(record.key)}"
+                aria-controls="deptModuleDetail" aria-pressed="false" title="${escapeHTML(record.name)}">
+                <svg class="board-icon" aria-hidden="true"><use href="#bi-${record.kind === 'module' ? 'folder' : 'list'}"/></svg>
+                <span>${escapeHTML(record.name)}</span></button>`;
+            const stem = name => String(name || '').trim().replace(/\.(?:pdf|docx?|xlsx?|xlsm|csv|pptx?|txt|rtf|odt|ods|odp|png|jpe?g|gif|svg|webp|drawio|vsdx?)$/i,'').trim();
+            const processGroup = ({record,files}) => {
+                const name = stem(record.name);
+                const matching = name ? files.filter(({mount}) => stem(mount.file.name) === name) : [];
+                const primary = matching.find(({mount}) => mount.group === 'main') || matching[0];
+                const visible = slice(primary ? [primary,...files.filter(file => file !== primary)] : files);
+                if (!visible.length && (files.length || !showEmpty())) return '';
+                onPage.set(record.key, record);
+                visible.forEach(file => onPage.set(file.key, file));
+                return `<section class="dept-process-group" data-process-key="${escapeHTML(record.key)}" aria-label="${escapeHTML(record.name)}">
+                    ${primary && visible.includes(primary) ? '' : `<h5>${heading(record)}</h5>`}${fileCards(visible)}
+                </section>`;
+            };
+            list.querySelector('.dept-file-groups').innerHTML = groups.map(({root,files,processes}) => {
+                const visible = slice(files);
+                visible.forEach(file => onPage.set(file.key, file));
+                const children = processes.map(processGroup).join('');
+                if (!visible.length && !children && (files.length || processes.length || !showEmpty())) return '';
+                onPage.set(root.record.key, root.record);
+                return `<section class="dept-file-group" data-module-key="${escapeHTML(root.record.key)}">
+                    <h4>${heading(root.record)}</h4>${fileCards(visible, true)}
+                    <div class="dept-process-groups" ${boardGridAttrs("board-department")}>${children}</div>
+                </section>`;
+            }).join('');
+            list.parentElement.querySelector('.board-file-density').outerHTML = boardColumnFooter('board-department', page);
+            const empty = list.querySelector('.ev-empty');
+            empty.hidden = total > 0;
+            empty.textContent = groups.length ? '暂无挂载文件' : '暂无业务模块';
+            const selected = onPage.get(selectedKey) || (reveal && scope) ||
+                [...onPage.values()].find(record => record.kind === 'file') || scope || onPage.values().next().value;
+            if (selected) this.selectDepartmentRecord(selected.key,reveal);
+            else {
+                const detail = document.getElementById('deptModuleDetail');
+                detail.removeAttribute('data-kind');
+                detail.innerHTML = '<p class="ev-empty">暂无所选文件</p>';
+                const workspace = detail.closest('.structure-workspace');
+                this._structureState.pane = workspace.dataset.pane = 'list';
             }
         },
 
-        switchOverviewTab(tabName) {
+        openDepartmentSipoc() {
+            const record = this._deptRecords?.get(this._structureState.recordKey);
+            if (!record?.process) return;
+            if (this.isSpecialAdmin()) {
+                this.openModal('sipoc', {moduleId:record.module.id, pId:record.process.id});
+                return;
+            }
+            const dialog = document.getElementById('departmentSipocDialog');
+            const panel = dialog.querySelector('.dept-sipoc-body');
+            document.getElementById('departmentSipocTitle').textContent = record.process.l2 + ' · SIPOC';
+            const sipoc = record.process.sipoc || {};
+            const present = value => String(value ?? '').trim().length > 0;
+            const facts = (fields, values) => fields.filter(({key}) => present(values?.[key]))
+                .map(({key,label}) => `<div><dt>${label}</dt><dd>${escapeHTML(values[key])}</dd></div>`).join('');
+            const meta = facts(sipocMetaFields,sipoc.meta);
+            const steps = (Array.isArray(sipoc.steps) ? sipoc.steps : [])
+                .filter(step => sipocStepFields.some(({key}) => present(step?.[key])));
+            const rows = steps.map((step,index) => {
+                const fields = facts(sipocStepFields.filter(({key}) => key !== 'p'),step);
+                return `<li><h5><span>${index+1}</span>${escapeHTML(step.p || '步骤')}</h5>${fields ? `<dl>${fields}</dl>` : ''}</li>`;
+            }).join('');
+            panel.innerHTML = meta || rows ? (meta ? '<dl>'+meta+'</dl>' : '') + (rows ? '<ol>'+rows+'</ol>' : '') : '<p>暂无 SIPOC 记录</p>';
+            dialog.showModal();
+        },
+
+        renderDepartmentMilestones(process) {
+            const facts = [
+                ['层级',process.level], ['状态',process.status],
+                ['进度',process.progress != null && process.progress !== '' ? process.progress+'%' : '']
+            ];
+            const summary = facts.map(([label,value]) => `<span>${label} <b>${escapeHTML(value || '—')}</b></span>`).join('');
+            const stages = processMilestones.map(({key,label}) => {
+                const date = processMilestoneDate(process,key);
+                const when = date ? `<time datetime="${escapeHTML(date)}">${escapeHTML(date)}</time>` : '未填写';
+                return `<li data-milestone="${key}"><i aria-hidden="true"></i><strong>${label}</strong><small>${when}</small></li>`;
+            }).join('');
+            return `<section class="dept-process-card" aria-label="流程节点"><h4>流程节点</h4>
+                <div class="dept-flow-summary">${summary}</div>
+                <ol class="wp-stage-sequence dept-flow-sequence">${stages}</ol></section>`;
+        },
+
+        selectDepartmentRecord(key,reveal) {
+            const record = this._deptRecords?.get(key);
+            const panel = document.getElementById('deptModuleDetail');
+            if (!record || !panel) return;
+            const enteringFromFile = panel.querySelector('.dept-process-link:focus');
+            const {kind,name,module,process,mount} = record;
+            panel.dataset.kind = kind;
+            this._deptModuleId = module.id;
+            this._structureState.recordKey = key;
+            this._structureState.selected = module.id;
+            const list = document.querySelector('.dept-file-list');
+            const previous = list.querySelector('[aria-pressed=true]');
+            previous?.setAttribute('aria-pressed','false');
+            const button = list.querySelector(`[data-dept-key="${CSS.escape(key)}"]`);
+            button?.setAttribute('aria-pressed','true');
+            const mid = escapeHTML(module.id), pid = escapeHTML(process?.id ?? '');
+            const target = `data-mid="${mid}" data-pid="${pid}"`;
+            const filePackage = `<button type="button" class="btn btn-outline" ${target} onclick="app.openPdfManager(this.dataset.mid,this.dataset.pid||null)">节点文件包</button>`;
+            let info,tools='',open='';
+            if (mount) {
+                const {file,pkg,group} = mount;
+                info = [['文号',file.docNo || file.fileNo || (group==='main' && pkg?.docNo)],['版本',file.version || (group==='main' && pkg?.version)],
+                    ['状态',file.currentStatus || file.lifecycleStatus || file.status || pkg?.currentStatus || pkg?.lifecycleStatus || pkg?.status],
+                    ['业务模块',module.l1],['所属流程',process?.l2],['文件类型',group==='main' ? '主文件' : '附件'],['上传日期',file.date || file.uploadedAt],['负责人',file.uploadedBy || pkg?.owner]];
+                if (file.fileId || file.data) open='<button class="btn btn-primary" type="button" onclick="app.openDepartmentFile()">打开原文件</button>';
+            } else if (process) {
+                info=[['业务模块',module.l1],['挂载文件',this.departmentMounts(process).length+' 份']];
+            } else {
+                info=[['归属部门',module.dept],['模块层级',module.level],['下级流程',(module.subs||[]).length+' 个'],['架构确认',module.archDate],['模块文件',this.departmentMounts(module).length+' 份']];
+                if (this.isSpecialAdmin()) tools=this.contextActions('模块操作 · '+name,`
+                    <button ${target} onclick="app.openModal('editL1',{moduleId:this.dataset.mid})">编辑模块</button>
+                    <button ${target} onclick="app.openModal('addProcess',{moduleId:this.dataset.mid})">新增流程</button>
+                    <button class="board-destructive" ${target} onclick="app.deleteModule(this.dataset.mid)">删除模块</button>`);
+            }
+            if (process) {
+                const sipoc = '<button type="button" class="btn-sipoc" onclick="app.openDepartmentSipoc()">SIPOC</button>';
+                const admin = this.isSpecialAdmin();
+                const edit = admin ? `<button class="btn-edit-process" ${target} onclick="app.openModal('editProcess',{moduleId:this.dataset.mid,pId:this.dataset.pid})">编辑流程</button>` : '';
+                const todo = admin ? `<button class="btn-todo" ${target} onclick="app.openModal('todo',{moduleId:this.dataset.mid,pId:this.dataset.pid})">待办 <b>${(process.todos||[]).filter(t=>!t.done).length}</b></button>` : '';
+                const remove = admin && !mount ? `<button class="board-destructive" ${target} onclick="app.deleteProcess(this.dataset.mid,this.dataset.pid)">删除流程</button>` : '';
+                tools = this.contextActions('流程操作 · '+process.l2, edit+sipoc+todo+remove);
+            }
+            const fields=info.filter(([label,value])=>value || ['文号','版本','状态'].includes(label));
+            const fieldValue = (label,value) => label === '所属流程' && process
+                ? `<button type="button" class="dept-process-link" data-kind="process" data-dept-key="${escapeHTML(record.nodeKey)}"
+                    title="查看流程属性" onclick="app.selectDepartmentRecord(this.dataset.deptKey,true)">${escapeHTML(value)}</button>`
+                : escapeHTML(value || '—');
+            const headingId=process ? 'process-'+pid : 'module-'+mid;
+            panel.innerHTML=`<button type="button" class="structure-list-back" onclick="app.returnToStructureList(this)">‹ 返回流程文件</button>
+                <header id="${headingId}" tabindex="-1" class="${kind==='process' ? 'structure-process-inspector' : ''}"><div class="structure-module-title"><h3 title="${escapeHTML(name)}">${escapeHTML(name)}</h3></div>${tools}</header>
+                <dl class="dept-module-facts">${fields.map(([label,value])=>`<div><dt>${label}</dt><dd>${fieldValue(label,value)}</dd></div>`).join('')}</dl>
+                ${process ? this.renderDepartmentMilestones(process) : ''}
+                <div class="dept-property-actions">${open}${filePackage}</div>`;
+            this.showStructureDetail(panel,reveal);
+            if (enteringFromFile && !(window.PlatformViewport?.maxWidth(760) ?? window.matchMedia('(max-width: 760px)')).matches) panel.querySelector('header').focus({preventScroll:true});
+        },
+
+        openDepartmentFile() {
+            const record = this._deptRecords?.get(this._structureState.recordKey);
+            if (!record?.mount) return;
+            const {file,pkg} = record.mount;
+            return this.viewDccFile(pkg.id,file.id,{moduleId:record.module.id,pId:record.process?.id});
+        },
+
+        inspectOverviewRecord(index) {
+            const record = this.overviewRecords[index];
+            const panels = document.querySelector('.overview-columns');
+            if (!record || !panels) return;
+            const inspector = panels.querySelector('#overviewRecordInspector');
+            const narrow = (window.PlatformViewport?.maxWidth(700) ?? window.matchMedia('(max-width: 700px)')).matches;
+            const scroller = panels.closest('.content-wrapper');
+            if (narrow && panels.dataset.analysis !== 'record' && scroller) this.overviewListOffset = scroller.scrollTop;
+            const title = inspector.querySelector('h2');
+            title.textContent = record.label;
+            inspector.querySelector('dl').innerHTML = record.facts.map(([name,value]) =>
+                `<div><dt>${escapeHTML(name)}</dt><dd>${escapeHTML(String(value))}</dd></div>`).join('');
+            const open = inspector.querySelector('[data-overview-open]');
+            open.textContent = record.openLabel;
+            open.onclick = () => panels.querySelector(`[data-record="${index}"] .overview-record-name`).click();
+            const picked = panels.querySelector('.overview-record-select[aria-pressed=true]');
+            picked?.setAttribute('aria-pressed','false');
+            const trigger = panels.querySelector(`[data-record="${index}"] .overview-record-select`);
+            trigger.setAttribute('aria-pressed','true');
+            this.overviewAnalysis = 'detail';
+            panels.dataset.analysis = 'record';
+            panels.querySelector('.overview-distribution-pane').hidden = true;
+            inspector.hidden = false;
+            if (narrow) {
+                const back = inspector.querySelector('[data-overview-back]');
+                back.focus({preventScroll:true});
+                const bounds = back.getBoundingClientRect();
+                const nav = document.querySelector('#specialNav');
+                const bottom = (window.PlatformViewport?.maxWidth(620) ?? window.matchMedia('(max-width: 620px)')).matches && nav?.offsetHeight ? nav.getBoundingClientRect().top : innerHeight;
+                if (bounds.top < (scroller?.getBoundingClientRect().top || 0) || bounds.bottom > bottom) {
+                    inspector.scrollIntoView({block:'start',behavior:'instant'});
+                }
+            }
+        },
+
+        closeOverviewRecord(returnFocus = true) {
+            const panels = document.querySelector('.overview-columns');
+            if (panels?.dataset.analysis !== 'record') return;
+            const record = panels.querySelector('.overview-record-select[aria-pressed=true]');
+            panels.querySelector('#overviewRecordInspector').hidden = true;
+            panels.querySelector('.overview-distribution-pane').hidden = false;
+            panels.dataset.analysis = this.overviewAnalysis || 'detail';
+            record?.setAttribute('aria-pressed','false');
+            if (returnFocus) {
+                if (this.overviewListOffset != null && (window.PlatformViewport?.maxWidth(700) ?? window.matchMedia('(max-width: 700px)')).matches) {
+                    panels.closest('.content-wrapper')?.scrollTo({top:this.overviewListOffset,behavior:'instant'});
+                }
+                record?.focus({preventScroll:true});
+            }
+            this.overviewListOffset = null;
+        },
+
+        filterOverviewRecords(value) {
+            this.overviewSearch = value;
+            const report = document.querySelector('.overview-report');
+            const term = value.trim().toLocaleLowerCase();
+            const list = report.querySelector('.overview-detail-list');
+            const fileStage = list.hasAttribute('data-file-grid-scope');
+            const groups = new Map();
+            let total = 0;
+            for (const record of this.overviewRecords) {
+                if ((this.overviewChartDept && record.dept !== this.overviewChartDept) || !record.search.includes(term)) continue;
+                if (!groups.has(record.dept)) groups.set(record.dept, []);
+                groups.get(record.dept).push(record);
+                total++;
+            }
+            let visible = [...groups];
+            if (fileStage) {
+                const key = JSON.stringify([boardFileAccount(), this.currentOverviewTab, this.overviewPendingOnly, this.overviewFilterDepts, this.overviewChartDept, term]);
+                const result = pageBoardGroups(visible, "board-overview", key);
+                visible = result.visible;
+                report.querySelector('.overview-records .board-file-density').outerHTML = boardColumnFooter("board-overview", result.page);
+            }
+            const picked = list.querySelector('.overview-record-select[aria-pressed=true]')?.closest('[data-record]');
+            const selected = picked ? Number(picked.dataset.record) : -1;
+            const rows = visible.map(([dept, records]) => `<div data-detail-dept="${escapeHTML(dept)}">${records.map(({index,label,action,openLabel,context}) => {
+                    const fileIcon = fileStage ? '<svg class="overview-doc-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6zM14 3.5v5h4M9 13h6m-6 3h5"/></svg>' : '';
+                    return `<article data-record="${index}" class="overview-detail-row">
+                         ${fileIcon}${fileStage ? FileViews.glyph : ''}<button type="button" class="overview-record-name" title="${escapeHTML(openLabel+' · '+label)}" onclick="app.inspectOverviewRecord(${index});${escapeHTML(action)}"><span>${escapeHTML(label)}</span></button>${context ? `<small class="overview-record-code">${escapeHTML(context)}</small>` : ''}
+                        ${this.currentOverviewTab !== 'depts' && dept ? `<span class="overview-row-dept" title="${escapeHTML(dept)}">${escapeHTML(dept)}</span>` : ''}
+                        <button type="button" class="overview-record-select" aria-label="查看资料 · ${escapeHTML(label)}" aria-pressed="${index === selected}" aria-controls="overviewRecordInspector" onclick="app.inspectOverviewRecord(${index})"></button></article>`;
+                }).join('')}</div>`).join('');
+            list.innerHTML = rows + `<div class="overview-empty overview-chart-empty" ${total ? 'hidden' : ''}><span>${term ? '没有找到匹配的记录' : '暂无相关明细'}</span><button type="button" ${term ? '' : 'hidden'} onclick="const input=document.querySelector('.overview-record-search input');input.value='';app.filterOverviewRecords('');input.focus()">清除搜索</button></div>`;
+            report.querySelector('.overview-result-count').textContent = (term || this.overviewChartDept) && total ? total + ' 条' : '';
+            list.scrollTop = 0;
+            if (selected >= 0 && !list.querySelector('.overview-record-select[aria-pressed=true]')) this.closeOverviewRecord(false);
+        },
+
+        selectOverviewChartDept(dept, restore = false) {
+            const report = document.querySelector('.overview-report');
+            if (!report) return;
+            const buttons = Array.from(report.querySelectorAll('[data-chart-dept]'));
+            const selected = (!restore && this.overviewChartDept === dept) ? null : buttons.find(button => button.dataset.chartDept === dept);
+            const previous = this.overviewChartDept;
+            this.overviewChartDept = selected?.dataset.chartDept || '';
+            buttons.forEach(button => button.setAttribute('aria-pressed', String(button === selected)));
+            report.querySelectorAll('[data-ring-dept]').forEach(arc => {
+                arc.classList.toggle('muted',!!selected && arc.dataset.ringDept !== selected.dataset.chartDept);
+            });
+            const shareCenter = report.querySelector('.overview-share-center');
+            if (shareCenter) {
+                const all = Number(shareCenter.dataset.total);
+                const amount = selected && Number(selected.dataset.count);
+                shareCenter.querySelector('b').textContent = selected && all ? Math.round(100 * amount / all) : all;
+                shareCenter.querySelector('small').textContent = selected && all ? '%' : shareCenter.dataset.unit;
+                shareCenter.setAttribute('aria-label', selected && all ? `${selected.dataset.chartDept}占比 ${Math.round(100 * amount / all)}%` : `合计 ${all} ${shareCenter.dataset.unit}`);
+            }
+            const filter = report.querySelector('.overview-chart-filter');
+            filter.hidden = !selected;
+            filter.querySelector('strong').textContent = this.overviewChartDept;
+            this.filterOverviewRecords(this.overviewSearch || '');
+            if (restore) return;
+            const compact = (window.PlatformViewport?.maxWidth(700) ?? window.matchMedia('(max-width: 700px)')).matches;
+            if (selected && compact) {
+                this.showOverviewAnalysis('detail');
+                filter.querySelector('button').focus({preventScroll:true});
+            } else if (!selected) {
+                if (compact) this.showOverviewAnalysis('distribution');
+                (buttons.find(button => button.dataset.chartDept === previous) || buttons[0])?.focus({preventScroll:true});
+            }
+        },
+
+        switchOverviewTab(tabName, pendingOnly = false) {
+            this.overviewPendingOnly = pendingOnly && tabName === 'drafting';
             this.currentOverviewTab = tabName;
+            this.overviewChartDept = '';
+            this.overviewSearch = '';
             this.renderOverview();
+            const trigger = this.overviewPendingOnly ? '[data-pending-files]' : `[data-overview-metric="${CSS.escape(tabName)}"]`;
+            document.querySelector(trigger)?.focus({preventScroll:true});
         },
 
-        toggleOverviewDeptFilter(dept) {
-            const allDepts = Array.isArray(this.data.depts) ? this.data.depts : [];
-            let current = this.overviewFilterDepts ? [...this.overviewFilterDepts] : [...allDepts];
-            const idx = current.indexOf(dept);
-            if (idx === -1) current.push(dept);
-            else current.splice(idx, 1);
-            if (current.length === 0) current = [...allDepts];
-            this.overviewFilterDepts = current.length === allDepts.length ? null : current;
+        applyOverviewScope(form) {
+            const selected = new FormData(form).getAll('dept');
+            if (!selected.length && this.data.depts.length) {
+                form.querySelector('[role="status"]').textContent = '请至少选择一个部门，或点击全选';
+                form.querySelector('input')?.focus();
+                return;
+            }
+            this.overviewFilterDepts = selected.length < this.data.depts.length ? selected : null;
             this.renderOverview();
+            document.querySelector('#overviewScopeHost summary')?.focus();
         },
 
-        resetOverviewDeptFilter() {
-            this.overviewFilterDepts = null;
-            this.renderOverview();
+        showOverviewAnalysis(view) {
+            const panels = document.querySelector('.overview-columns');
+            if (!panels || !['distribution','detail'].includes(view)) return;
+            this.closeOverviewRecord(false);
+            this.overviewAnalysis = view;
+            panels.dataset.analysis = view;
+            if ((window.PlatformViewport?.maxWidth(700) ?? window.matchMedia('(max-width: 700px)')).matches) {
+                panels.querySelector('[data-analysis-pane="' + view + '"] h2')?.focus({preventScroll:true});
+            }
+        },
+
+        openOverviewCalendarDay(button) {
+            const date = button.dataset.calendarDate;
+            const events = this._overviewCalendarDays?.get(date);
+            const dialog = document.getElementById('overviewDayDialog');
+            if (!events?.length || !dialog || dialog.open) return;
+            const title = dialog.querySelector('h2');
+            title.textContent = new Date(date + 'T00:00:00').toLocaleDateString('zh-CN',
+                {year:'numeric', month:'long', day:'numeric', weekday:'long'});
+            dialog.dataset.calendarDate = date;
+            dialog.querySelector('ul').innerHTML = events.map(event => `<li><button type="button" class="overview-day-row"
+                data-module-id="${escapeHTML(event.moduleId)}" data-process-id="${escapeHTML(event.processId ?? '')}"
+                onclick="app.openOverviewDayEvent(this)"><strong>${escapeHTML(event.title)}</strong>
+                <span>${escapeHTML(event.dept)}</span><i aria-hidden="true">›</i></button></li>`).join('');
+            dialog.addEventListener('close', () => {
+                if (button.isConnected) button.focus({preventScroll:true});
+            }, {once:true});
+            dialog.showModal();
+            title.focus({preventScroll:true});
+        },
+
+        openOverviewDayEvent(button) {
+            const dialog = button.closest('dialog');
+            this._overviewReturnDate = dialog.dataset.calendarDate;
+            dialog.close();
+            this.navigateToProcess(button.dataset.moduleId, button.dataset.processId || null);
+        },
+
+        showOverviewMonth(offset) {
+            this.overviewMonthOffset = offset;
+            document.querySelectorAll('[data-month-choice]').forEach(button => {
+                button.setAttribute('aria-pressed', String(Number(button.dataset.monthChoice) === offset));
+            });
+            document.querySelectorAll('[data-calendar-month]').forEach(month => {
+                month.hidden = Number(month.dataset.calendarMonth) !== offset;
+                if (!month.hidden) document.getElementById('overviewCalendarYear').textContent = month.dataset.year + '年';
+            });
+        },
+
+        showOverviewSection(section) {
+            this.overviewSection = section;
+            document.querySelectorAll('[data-overview-section]').forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.overviewSection === section));
+            });
+            document.querySelectorAll('[data-overview-pane]').forEach(pane => {
+                pane.hidden = pane.dataset.overviewPane !== section;
+            });
         },
 
         async updateOverviewNote(tabName, value) {
@@ -6168,10 +5995,11 @@
                     docsPublished = deptStats.reduce((sum, item) => sum + item.published, 0);
                 }
 
-                if(!hasServerDeptStats && Array.isArray(this.data.arch)) {
+                // Server summaries supply totals; activity details and calendar events still come from the process records.
+                if (Array.isArray(this.data.arch)) {
                     this.data.arch.forEach(m => {
                         if (!activeDepts.includes(m.dept)) return;
-                        const dStat = deptStats.find(d => d.name === m.dept);
+                        const dStat = !hasServerDeptStats && deptStats.find(d => d.name === m.dept);
                         if (dStat) {
                             dStat.modules++;
                             totalModules++;
@@ -6192,11 +6020,11 @@
                                 const d = getLocalDate(earliestStr); d.setDate(d.getDate() - 1); archDateStr = formatLocalDate(d);
                             }
                         }
-                        if(archDateStr) calEvents.push({ type: 'arch', dateStr: archDateStr, title: `[架构] ${escapeHTML(m.l1)}`, badge: '架构', dept: m.dept, moduleId: m.id });
+                        if(archDateStr) calEvents.push({ type: 'arch', dateStr: archDateStr, title: `[架构] ${m.l1}`, badge: '架构', dept: m.dept, moduleId: m.id });
 
                         if (Array.isArray(m.subs)) {
                             m.subs.forEach(s => {
-                                totalFlows++;
+                                if (!hasServerDeptStats) totalFlows++;
                                 if(dStat) {
                                     dStat.flows++;
                                     if(s.level === 'L1') dStat.l1++;
@@ -6212,21 +6040,21 @@
 
                                 const hasSipoc = s.sipoc && Array.isArray(s.sipoc.steps) && s.sipoc.steps.some(step => step.p && String(step.p).trim() !== '');
                                 if (hasSipoc) {
-                                    sipocDone++;
+                                    if (!hasServerDeptStats) sipocDone++;
                                     if(dStat) dStat.sipoc++;
                                     if (s.dateSipoc) calEvents.push({ type: 'sipoc', dateStr: s.dateSipoc, title: `[SIPOC] ${s.l2}`, badge: 'SIPOC', dept: m.dept, moduleId: m.id, processId: s.id });
                                 } else {
-                                    if (s.dateSipoc) calEvents.push({ type: 'sipoc', dateStr: s.dateSipoc, title: `计划 SIPOC: ${escapeHTML(s.l2)}`, badge: '计划', dept: m.dept, moduleId: m.id, processId: s.id });
+                                    if (s.dateSipoc) calEvents.push({ type: 'sipoc', dateStr: s.dateSipoc, title: `计划 SIPOC: ${s.l2}`, badge: '计划', dept: m.dept, moduleId: m.id, processId: s.id });
                                 }
 
                                 if (s.status === '梳理中' || s.status === '已定稿' || s.status === '已发布') {
-                                    docsDrafting++;
+                                    if (!hasServerDeptStats) docsDrafting++;
                                     if(dStat) dStat.drafting++;
-                                    if(s.status === '梳理中' && s.dateDoc) calEvents.push({ type: 'doc', dateStr: s.dateDoc, title: `📝编制: ${escapeHTML(s.l2)}`, badge: '编制', dept: m.dept, moduleId: m.id, processId: s.id });
+                                    if(s.status === '梳理中' && s.dateDoc) calEvents.push({ type: 'doc', dateStr: s.dateDoc, title: `📝编制: ${s.l2}`, badge: '编制', dept: m.dept, moduleId: m.id, processId: s.id });
                                 }
                                 
                                 if (s.status === '已定稿' || s.status === '已发布') {
-                                    docsFinal++;
+                                    if (!hasServerDeptStats) docsFinal++;
                                     if(dStat) dStat.final++;
                                     if (s.status === '已定稿' && s.dateDoc) {
                                         calEvents.push({ type: 'doc', dateStr: s.dateDoc, title: `✅ [定稿] ${s.l2}`, badge: '定稿', dept: m.dept, moduleId: m.id, processId: s.id });
@@ -6234,13 +6062,13 @@
                                 }
 
                                 if (s.status === '已发布') {
-                                    docsPublished++;
+                                    if (!hasServerDeptStats) docsPublished++;
                                     if(dStat) dStat.published++;
                                     if (s.dateFinal) {
                                         calEvents.push({ type: 'final', dateStr: s.dateFinal, title: `🚀 [发布] ${s.l2}`, badge: '发布', dept: m.dept, moduleId: m.id, processId: s.id });
                                     }
                                 } else if (hasSipoc || s.status === '梳理中' || s.status === '已定稿') {
-                                    if (s.dateFinal) calEvents.push({ type: 'final', dateStr: s.dateFinal, title: `计划发布: ${escapeHTML(s.l2)}`, badge: '计划', dept: m.dept, moduleId: m.id, processId: s.id });
+                                    if (s.dateFinal) calEvents.push({ type: 'final', dateStr: s.dateFinal, title: `计划发布: ${s.l2}`, badge: '计划', dept: m.dept, moduleId: m.id, processId: s.id });
                                 }
 
                                 if (Array.isArray(s.todos) && s.todos.length > 0) {
@@ -6253,186 +6081,175 @@
                     });
                 }
 
-                if (!this.currentOverviewTab) this.currentOverviewTab = 'depts';
-                const isActive = (tab) => this.currentOverviewTab === tab ? 'tab-active' : '';
-
-                // 0. 部门筛选栏 (仅 admin 可见)
-                const isFiltered = !!this.overviewFilterDepts;
-                const deptFilterHtml = `
-                    <div class="overview-dept-filter admin-only-el" style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 16px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:16px;">
-                        <span style="font-size:12px; color:#64748b; font-weight:600; white-space:nowrap;">筛选部门：</span>
-                        ${allDepts.map(d => {
-                            const on = !isFiltered || activeDepts.includes(d);
-                            return `<span onclick="app.toggleOverviewDeptFilter('${escapeJSStr(d)}')" style="cursor:pointer; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:600; transition:0.2s; user-select:none; ${on ? 'background:var(--primary); color:#fff; border:1px solid var(--primary);' : 'background:#fff; color:#94a3b8; border:1px solid #e2e8f0;'}">${escapeHTML(d)}</span>`;
-                        }).join('')}
-                        ${isFiltered ? `<span onclick="app.resetOverviewDeptFilter()" style="cursor:pointer; padding:4px 12px; border-radius:20px; font-size:12px; font-weight:600; background:#fee2e2; color:#ef4444; border:1px solid #fecaca; margin-left:4px; user-select:none;">✕ 重置全选</span>` : ''}
-                    </div>
-                `;
-
-                // 1. 漏斗置顶并支持交互
-                const funnelHtml = `
-                    <div class="funnel-container">
-                        <div class="funnel-line" style="left: 7%; right: 7%;"></div>
-                        <div class="funnel-step ${isActive('depts')}" onclick="app.switchOverviewTab('depts')"><div class="fs-circle" style="background:#f8fafc; color:#64748b; border-color:#e2e8f0;">${totalDepts}</div><div class="fs-title">覆盖部门</div><div class="fs-desc">已接入部门</div></div>
-                        <div class="funnel-step ${isActive('modules')}" onclick="app.switchOverviewTab('modules')"><div class="fs-circle" style="background:#f3e8ff; color:#8b5cf6; border-color:#d8b4fe;">${totalModules}</div><div class="fs-title">架构梳理</div><div class="fs-desc">业务模块</div></div>
-                        <div class="funnel-step ${isActive('flows')}" onclick="app.switchOverviewTab('flows')"><div class="fs-circle" style="background:${totalFlows>0?'#eff6ff':'#f8fafc'}; color:${totalFlows>0?'#3b82f6':'#cbd5e1'}; border-color:${totalFlows>0?'#bfdbfe':'white'};">${totalFlows}</div><div class="fs-title">流程识别</div><div class="fs-desc">流程清单</div></div>
-                        <div class="funnel-step ${isActive('sipoc')}" onclick="app.switchOverviewTab('sipoc')"><div class="fs-circle" style="background:${sipocDone>0?'#fffbeb':'#f8fafc'}; color:${sipocDone>0?'#f59e0b':'#cbd5e1'}; border-color:${sipocDone>0?'#fde68a':'white'};">${sipocDone}</div><div class="fs-title">SIPOC梳理</div><div class="fs-desc">要素定义</div></div>
-                        <div class="funnel-step ${isActive('drafting')}" onclick="app.switchOverviewTab('drafting')"><div class="fs-circle" style="background:${docsDrafting>0?'#ecfeff':'#f8fafc'}; color:${docsDrafting>0?'#06b6d4':'#cbd5e1'}; border-color:${docsDrafting>0?'#a5f3fc':'white'};">${docsDrafting}</div><div class="fs-title">文件编制</div><div class="fs-desc">编制修订</div></div>
-                        <div class="funnel-step ${isActive('final')}" onclick="app.switchOverviewTab('final')"><div class="fs-circle" style="background:${docsFinal>0?'#e0e7ff':'#f8fafc'}; color:${docsFinal>0?'#6366f1':'#cbd5e1'}; border-color:${docsFinal>0?'#c7d2fe':'white'};">${docsFinal}</div><div class="fs-title">内部定稿</div><div class="fs-desc">内容确认</div></div>
-                        <div class="funnel-step ${isActive('published')}" onclick="app.switchOverviewTab('published')"><div class="fs-circle" style="background:${docsPublished>0?'#dcfce7':'#f8fafc'}; color:${docsPublished>0?'#10b981':'#cbd5e1'}; border-color:${docsPublished>0?'#bbf7d0':'white'};">${docsPublished}</div><div class="fs-title">正式发布</div><div class="fs-desc">签发上传</div></div>
-                    </div>
-                `;
-
-                // 2. 生成对应的数据明细列表 HTML
-                let detailListHtml = '';
-                let chartTitle = '';
-                
-                const groupDataByDept = (filterFn, mapFn) => {
-                    let html = '';
-                    activeDepts.forEach(dept => {
-                        let items = [];
-                        this.data.arch.filter(m => m.dept === dept).forEach(m => {
-                            if (filterFn(m, null)) items.push(mapFn(m, null));
-                            if (m.subs) m.subs.forEach(s => { if(filterFn(m, s)) items.push(mapFn(m, s)); });
-                        });
-                        if (items.length > 0) {
-                            html += `<div class="dl-group"><div class="dl-dept-name">🏢 ${escapeHTML(dept)}</div>${items.join('')}</div>`;
-                        }
-                    });
-                    return html || '<div style="color:#94a3b8; text-align:center; padding:30px;">暂无相关明细数据</div>';
+                if (!this.currentOverviewTab) this.currentOverviewTab = 'published';
+                const metrics = [
+                    ['depts', '覆盖部门', totalDepts, '个'], ['modules', '架构梳理', totalModules, '个'],
+                    ['flows', '流程识别', totalFlows, '项'], ['sipoc', 'SIPOC 梳理', sipocDone, '项'],
+                    ['drafting', '文件编制', docsDrafting, '份'], ['final', '内部定稿', docsFinal, '份'],
+                    ['published', '正式发布', docsPublished, '份']
+                ];
+                const scopeHost = document.getElementById('overviewScopeHost');
+                if (scopeHost) {
+                    scopeHost.innerHTML = this.isSpecialAdmin() ? `
+                        <details class="overview-scope" name="board-shell-menu" ontoggle="if (!this.open) this.querySelector('form').reset()">
+                            <summary title="统计范围"><b>${this.overviewFilterDepts ? '已选 ' + activeDepts.length + ' 个部门' : '全部部门'}</b></summary>
+                            <form onsubmit="event.preventDefault(); app.applyOverviewScope(this)" oninput="this.querySelector('[role=status]').textContent=''" onreset="this.querySelector('[role=status]').textContent=''">
+                                <fieldset aria-label="统计部门">
+                                    ${allDepts.map(d => `<label><input type="checkbox" name="dept" value="${escapeHTML(d)}" ${activeDepts.includes(d) ? 'checked' : ''}>${escapeHTML(d)}</label>`).join('')}
+                                </fieldset>
+                                <p role="status" class="overview-scope-error"></p>
+                                <footer><button type="button" onclick="this.form.querySelectorAll('input').forEach(el => el.checked = true); this.form.querySelector('[role=status]').textContent=''">全选</button><button type="submit">应用</button></footer>
+                            </form>
+                        </details>` : '';
+                }
+                const tab = this.currentOverviewTab;
+                const pending = tab === 'drafting' && this.overviewPendingOnly;
+                const metricLabel = metrics.find(([key]) => key === tab)[1];
+                const comparable = docsDrafting > 0 && docsPublished >= 0 && docsPublished <= docsDrafting;
+                const share = comparable ? Math.round(100 * docsPublished / docsDrafting) : null;
+                const stages = metrics.slice(4);
+                const metricSymbols = {
+                    depts:'<path d="M3 20h18M6 20V6l8-3v17m0-13h4v13M9 8v2m0 3v2"/>',
+                    modules:'<path d="m12 4 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',
+                    flows:'<rect x="2.5" y="4" width="7" height="6" rx="1.5"/><rect x="14.5" y="14" width="7" height="6" rx="1.5"/><path d="M9.5 7h4a4 4 0 0 1 4 4v3"/>',
+                    sipoc:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 9v11m5-6 2 2 3-4"/>'
                 };
+                const metricButton = ([key,label,count,unit], withChart = false) => `<button type="button" data-overview-metric="${key}" aria-pressed="${!pending && key === tab}" aria-controls="overviewChartDetails" onclick="app.switchOverviewTab('${key}')">
+                    ${withChart ? '' : `<svg class="coverage-icon" viewBox="0 0 24 24" aria-hidden="true">${metricSymbols[key]}</svg>`}<span class="overview-metric-label">${label}</span>
+                    ${withChart ? `<span class="overview-matrix-line">${renderFileMetricMatrix(activeDepts.length ? count : null, label+' '+count+' 份', '份', escapeHTML)}</span>` : ''}
+                    <span class="overview-metric-value"><strong>${count}</strong><small>${unit}</small></span></button>`;
+                const releaseCell = `<div class="overview-stage-intro">
+                    <span class="overview-metric-label">专项文件发布率</span>
+                    ${comparable ? `<button type="button" data-pending-files aria-label="查看待发布 ${docsDrafting-docsPublished} 份文件" aria-pressed="${!!pending}" aria-controls="overviewChartDetails" onclick="app.switchOverviewTab('drafting',true)">待发布 <strong>${docsDrafting - docsPublished}</strong> 份</button>` : ''}
+                    <span class="overview-release-share" title="${docsPublished} 份已发布 / ${docsDrafting} 份已编制"><b>${share === null ? '—' : share}<small>${share === null ? '' : '%'}</small></b></span>
+                    <div class="overview-matrix-line">${renderFileMetricMatrix(share, docsPublished+' 份已发布 / '+docsDrafting+' 份已编制，发布率 '+share+'%', '个百分点', escapeHTML)}</div>
+                </div>`;
+                const metricsHtml = `<section class="overview-metrics overview-stage-panel" aria-label="专项指标">
+                    <div class="overview-metric-table">
+                        ${metrics.slice(0,4).map((metric,index) => `<div class="overview-metric-pair">
+                            ${index === 0 ? releaseCell : `<div class="overview-stage-chart overview-metric-grid">${metricButton(stages[index-1],true)}</div>`}
+                            <div class="overview-coverage overview-metric-grid">${metricButton(metric)}</div>
+                        </div>`).join('')}
+                    </div>
+                </section>`;
+                const fileStage = ['drafting','final','published'].includes(tab);
+                this.overviewRecords = [];
+                const addRecord = (label, action, openLabel, facts, context = '', dept = '', extraSearch = '') => {
+                    const index = this.overviewRecords.length;
+                    const search = [label,context,dept,extraSearch].join(' ').toLocaleLowerCase();
+                    this.overviewRecords.push({index,label,action,openLabel,context,dept,search,facts:facts.filter(([,v])=>v!=null && v!=='')});
+                };
+                const deptAction = name => `app.selectDept(${JSON.stringify(name)})`;
+                for (const dept of activeDepts) {
+                    if (tab === 'depts') {
+                        const stats = deptStats.find(item=>item.name===dept);
+                        addRecord(dept,deptAction(dept),'进入部门',[['业务模块',stats.modules],['流程',stats.flows],['正式发布',stats.published]],'',dept);
+                        continue;
+                    }
+                    for (const m of this.data.arch || []) {
+                        if (m.dept !== dept) continue;
+                        const moduleId = JSON.stringify(m.id);
+                        if (tab === 'modules') {
+                            addRecord(m.l1,`app.navigateToProcess(${moduleId},null)`,'进入模块',[['归属部门',dept],['层级',m.level || 'L1'],['下级流程',m.subs?.length || 0]],'',dept);
+                            continue;
+                        }
+                        for (const process of m.subs || []) {
+                            const processId = JSON.stringify(process.id);
+                            let action = `app.navigateToProcess(${moduleId},${processId})`;
+                            let openLabel = '进入流程';
+                            if (tab === 'sipoc') {
+                                if (!process.sipoc?.steps?.some(step => String(step.p || '').trim())) continue;
+                                if (this.isSpecialAdmin()) {
+                                    action = `app.openModal('sipoc', {moduleId:${moduleId},pId:${processId}})`;
+                                    openLabel = '查看 SIPOC';
+                                } else {
+                                    openLabel = '进入流程';
+                                }
+                            } else if (fileStage) {
+                                const accepted = tab === 'drafting' ? ['梳理中','已定稿','已发布'] : tab === 'final' ? ['已定稿','已发布'] : ['已发布'];
+                                if (!accepted.includes(process.status) || (pending && process.status === '已发布')) continue;
+                            }
+                            const packages = fileStage ? this.getDccFilePackages(process) : [];
+                            if (tab === 'published' && packages.some(pkg => pkg.mainFiles?.length || pkg.attachments?.length)) {
+                                action = `app.openPdfManager(${moduleId},${processId})`;
+                                openLabel = '打开文件包';
+                            }
+                            const docNos = packages.map(pkg => pkg.docNo).filter(Boolean).join(' / ');
+                            const names = packages.flatMap(pkg => (pkg.mainFiles || []).map(file => file.name)).filter(Boolean).join(' ');
+                            const facts = [['归属部门',dept],['业务模块',m.l1],['层级',process.level || 'L3'],['状态',process.status],['文号',docNos]];
+                            addRecord(process.l2,action,openLabel,facts,docNos || m.l1,dept,names);
+                        }
+                    }
+                }
 
-                if (this.currentOverviewTab === 'depts') {
-                    chartTitle = `部门覆盖全景`;
-                    detailListHtml = `<div class="dl-group"><div class="dl-dept-name">已接入部门清单</div>` + activeDepts.map(d => `<div class="dl-item" onclick="app.selectDept('${escapeJSStr(d)}')"><span style="font-weight:600; color:var(--primary);">${escapeHTML(d)}</span><span class="dl-badge">进入架构看板</span></div>`).join('') + `</div>`;
-                } 
-                else if (this.currentOverviewTab === 'modules') {
-                    chartTitle = `架构模块分布`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s === null, 
-                        (m, s) => `<div class="dl-item" onclick="app.navigateToProcess('${m.id}', null)"><span>📦 ${escapeHTML(m.l1)}</span><span class="dl-badge">${m.level || 'L1'}</span></div>`
-                    );
-                } 
-                else if (this.currentOverviewTab === 'flows') {
-                    chartTitle = `业务流程识别`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s !== null, 
-                        (m, s) => `<div class="dl-item" onclick="app.navigateToProcess('${m.id}', '${s.id}')"><div><div style="font-size:10px;color:#94a3b8;">${escapeHTML(m.l1)}</div><div style="font-weight:600;">${escapeHTML(s.l2)}</div></div><span class="dl-badge">${s.level || 'L3'}</span></div>`
-                    );
-                }
-                else if (this.currentOverviewTab === 'sipoc') {
-                    chartTitle = `SIPOC 梳理产出`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s !== null && s.sipoc && s.sipoc.steps && s.sipoc.steps.some(step => step.p && String(step.p).trim() !== ''), 
-                        (m, s) => `<div class="dl-item" onclick="app.openModal('sipoc', {moduleId: '${m.id}', pId: '${s.id}'})"><span>⚡ ${escapeHTML(s.l2)}</span><span class="dl-badge" style="background:#fef3c7; color:#d97706;">查看 SIPOC</span></div>`
-                    );
-                }
-                else if (this.currentOverviewTab === 'drafting') {
-                    chartTitle = `文件编制进度`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s !== null && (s.status === '梳理中' || s.status === '已定稿' || s.status === '已发布'), 
-                        (m, s) => `<div class="dl-item" onclick="app.navigateToProcess('${m.id}', '${s.id}')"><span>📝 ${escapeHTML(s.l2)}</span><span class="dl-badge" style="background:#cffafe; color:#0891b2;">${s.status}</span></div>`
-                    );
-                }
-                else if (this.currentOverviewTab === 'final') {
-                    chartTitle = `内部已定稿文件`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s !== null && (s.status === '已定稿' || s.status === '已发布'), 
-                        (m, s) => `<div class="dl-item" onclick="app.navigateToProcess('${m.id}', '${s.id}')"><span>✅ ${escapeHTML(s.l2)}</span><span class="dl-badge" style="background:#e0e7ff; color:#4f46e5;">已定稿</span></div>`
-                    );
-                }
-                else if (this.currentOverviewTab === 'published') {
-                    chartTitle = `已正式发布文件`;
-                    detailListHtml = groupDataByDept(
-                        (m, s) => s !== null && s.status === '已发布' && s.pdf && (s.pdf.fileId || s.pdf.data), 
-                        (m, s) => `<div class="dl-item" onclick="app.openPdfManager('${m.id}', '${s.id}')"><span>🚀 ${escapeHTML(s.l2)}</span><span class="dl-badge" style="background:#dcfce7; color:#16a34a;">在线查阅</span></div>`
-                    );
-                }
-
-                if (!this.data.overviewNotes) this.data.overviewNotes = { depts: '', modules: '', flows: '', sipoc: '', drafting: '', final: '', published: '' };
-                const noteContent = escapeHTML(this.data.overviewNotes[this.currentOverviewTab] || '');
-
-                let panelChartContent = `<canvas id="detailChart"></canvas>`;
-                if (this.currentOverviewTab === 'depts') {
-                    const colors = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899', '#f97316', '#475569'];
-                    const tags = activeDepts.map((d, i) => {
-                        const sizes = [14, 18, 16, 22, 15, 20];
-                        const size = sizes[i % sizes.length]; 
-                        const color = colors[i % colors.length];
-                        return `<span style="font-size:${size}px; font-weight:800; color:${color}; padding:8px 16px; margin:6px; background:${color}15; border:1px solid ${color}30; border-radius:30px; transition:0.3s; cursor:pointer; display:inline-block;" onmouseover="this.style.transform='scale(1.1)'" onmouseout="this.style.transform='scale(1)'" onclick="app.selectDept('${escapeJSStr(d)}')">${escapeHTML(d)}</span>`;
-                    }).join('');
-                    panelChartContent = `<div style="display:flex; flex-wrap:wrap; align-content:center; justify-content:center; width:100%; height:100%; padding:20px; box-sizing:border-box;">${tags}</div>`;
-                }
-
-                // 严守左右分栏经典布局
+                const unit = {depts:'个流程',modules:'个模块',flows:'项流程',sipoc:'项',drafting:'份',final:'份',published:'份'}[tab];
+                const value = dept => pending ? Math.max(0,dept.drafting - dept.published) : (tab === 'depts' ? dept.flows : dept[tab]) || 0;
+                const ranked = [...deptStats].sort((a,b) => value(b) - value(a));
+                const maxValue = Math.max(0, ...ranked.map(value));
+                const total = ranked.reduce((sum,dept) => sum + value(dept),0);
+                const asShare = ranked.length > 0 && ranked.length <= 6;
+                const colors = ['var(--wb-accent)','#168695','var(--wb-blue-mid)','#666db1','#536b80','#74b8d0'];
+                const colorOrder = allDepts.length <= colors.length ? allDepts : activeDepts;
+                const deptColors = new Map(colorOrder.map((name,i) => [name,colors[i]]));
+                let cumulative = 0;
+                const arcs = asShare && total ? ranked.map(dept => {
+                    const rate = 100 * value(dept) / total;
+                    const start = cumulative;
+                    cumulative += rate;
+                    return rate ? `<circle data-ring-dept="${escapeHTML(dept.name)}" cx="60" cy="60" r="50" pathLength="100" stroke="${deptColors.get(dept.name)}" stroke-dasharray="${rate} ${100-rate}" stroke-dashoffset="${-start}" onclick="app.selectOverviewChartDept(this.dataset.ringDept)"><title>${escapeHTML(dept.name)} · ${value(dept)} ${unit} · ${Math.round(rate)}%</title></circle>` : '';
+                }).join('') : '';
+                const shareChart = asShare ? `<div class="overview-share-chart">
+                    <svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)" fill="none" stroke-width="13"><circle cx="60" cy="60" r="50" stroke="var(--wb-line)"/>${arcs}</g></svg>
+                    <span class="overview-share-center" data-total="${total}" data-unit="${escapeHTML(unit)}"><b>${total}</b><small>${escapeHTML(unit)}</small></span>
+                </div>` : '';
+                const chart = ranked.map(dept => {
+                    const n = value(dept);
+                    const width = maxValue ? 100 * n / maxValue : 0;
+                    const name = escapeHTML(dept.name);
+                    return `<button type="button" class="overview-bar-row" data-count="${n}" data-chart-dept="${name}" aria-pressed="false" aria-controls="overviewChartDetails" onclick="app.selectOverviewChartDept(this.dataset.chartDept)">
+                        ${asShare ? `<i class="overview-dept-key" style="background:${deptColors.get(dept.name)}" aria-hidden="true"></i>` : ''}<span class="overview-bar-name" title="${name}">${name}</span>
+                        ${asShare ? '' : `<span class="overview-bar-track" aria-hidden="true"><i style="width:${width}%"></i></span>`}
+                        <span class="overview-bar-value"><b>${n}</b> ${unit}</span>
+                        ${tab === 'flows' ? `<small title="层级节点">L2 ${dept.l2} · L3 ${dept.l3} · L4 ${dept.l4}</small>` : ''}
+                    </button>`;
+                }).join('');
+                const detailFilter = `<div class="overview-chart-filter" hidden><span>部门 · <strong></strong></span>
+                    <button type="button" onclick="app.selectOverviewChartDept(null)">全部部门</button></div>`;
+                const detailTitle = pending ? '待发布文件' : {depts:'覆盖部门',modules:'业务模块',flows:'已识别流程',sipoc:'已梳理 SIPOC',drafting:'编制文件',final:'定稿文件',published:'专项已发布文件'}[tab];
+                const note = this.data.overviewNotes?.[tab] || '';
+                const noteTool = !pending && (note || this.isSpecialAdmin()) ? `<details class="overview-note" name="board-shell-menu">
+                    <summary aria-label="${metricLabel}备注" title="${metricLabel}备注"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v11l-4 4H5zM15 19.5v-4h4M8 9h8m-8 3.5h6"/></svg></summary>
+                    <div class="overview-note-popup">
+                        <div><label for="overviewMetricNote">${metricLabel}备注</label><button type="button" onclick="const menu=this.closest('details');menu.open=false;menu.querySelector('summary').focus()">完成</button></div>
+                        <textarea id="overviewMetricNote" aria-label="${metricLabel}备注" ${this.isSpecialAdmin() ? '' : 'readonly'} onchange="app.updateOverviewNote('${tab}', this.value)">${escapeHTML(note)}</textarea>
+                    </div>
+                </details>` : '';
+                const analysis = this.overviewAnalysis || 'detail';
                 const detailPanelHtml = `
-                    <div class="overview-detail-panel">
-                        <div class="detail-section-title">数据穿透明细 — ${chartTitle}</div>
-                        <div class="panel-stack-layout">
-                            <div class="scrollable-chart-wrapper">
-                                <div class="panel-chart-container" style="height: 320px; position: relative;">
-                                    ${panelChartContent}
-                                </div>
-                            </div>
-                            <div class="detail-list-container">
-                                ${detailListHtml}
-                            </div>
-                        </div>
-                        <textarea class="detail-notes-area" placeholder="📝 在这里记录备注..." onchange="app.updateOverviewNote('${this.currentOverviewTab}', this.value)">${noteContent}</textarea>
-                    </div>
-                `;
+                    <div class="overview-columns board-record-workspace" data-analysis="${analysis}">
+                        <section class="overview-widget overview-records board-record-browser" data-analysis-pane="detail">
+                            <header><div class="overview-widget-title"><h2 tabindex="-1">${detailTitle}</h2><span class="overview-result-count" role="status"></span></div>
+                                <label class="overview-record-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><input type="search" aria-label="搜索当前明细" placeholder="筛选当前列表" value="${escapeHTML(this.overviewSearch || '')}" oninput="app.filterOverviewRecords(this.value)"></label><div class="overview-pane-tools">${fileStage ? FileViews.control("board-overview","文件明细视图") : ""}<button type="button" class="overview-pane-link" data-overview-analysis="distribution" onclick="app.showOverviewAnalysis('distribution')">部门分布</button>${noteTool}</div></header>
+                            ${detailFilter}<div class="overview-detail-list" id="overviewChartDetails" ${fileStage ? boardGridAttrs("board-overview") : ""}></div>
+                            ${fileStage ? boardColumnFooter("board-overview") : ""}
+                        </section>
+                        <section class="overview-widget overview-distribution-pane board-record-inspector" data-analysis-pane="distribution">
+                            <header><h2 tabindex="-1">${tab === 'depts' ? '各部门流程数' : '部门分布'}</h2><button type="button" class="overview-pane-link" data-overview-analysis="detail" aria-label="指标明细" onclick="app.showOverviewAnalysis('detail')">‹ 返回明细</button></header>
+                            <div class="overview-dept-graphic ${asShare ? 'with-share-chart' : ''}">${shareChart}<div class="overview-distribution">${deptStats.length ? chart : '<p class="overview-empty">暂无部门</p>'}</div></div>
+                        </section>
+                        <section id="overviewRecordInspector" class="overview-widget overview-record-inspector board-record-inspector" aria-label="记录资料" hidden>
+                            <header><h2></h2><button type="button" data-overview-back onclick="app.closeOverviewRecord()"><span class="overview-wide-back">‹ 部门分布</span><span class="overview-small-back">‹ 返回列表</span></button></header>
+                            <dl></dl><button type="button" data-overview-open></button>
+                        </section>
+                    </div>`;
 
-                // === 各部门详细进度表（全新设计） ===
-                const deptsTableHtml = `
-                    <div style="margin-top:20px; margin-bottom:30px;">
-                        <div style="display:flex; align-items:center; gap:8px; margin-bottom:15px;">
-                            <div style="width:4px; height:20px; background:var(--primary); border-radius:2px;"></div>
-                            <h3 style="margin:0; font-size:15px; font-weight:700; color:var(--text-main);">各部门详细进度</h3>
-                        </div>
-                        <div style="background:white; border:1px solid var(--border); border-radius:12px; overflow:hidden; box-shadow:var(--shadow-sm);">
-                            <table style="width:100%; border-collapse:collapse; font-size:13px;">
-                                <thead>
-                                    <tr style="background:linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);">
-                                        <th style="padding:14px 20px; text-align:left; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">部门名称</th>
-                                        <th style="padding:14px 20px; text-align:center; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">架构模块 (L1)</th>
-                                        <th style="padding:14px 20px; text-align:center; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">流程总数 (L2-L4)</th>
-                                        <th style="padding:14px 20px; text-align:center; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">SIPOC 完成</th>
-                                        <th style="padding:14px 20px; text-align:center; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">内部已定稿</th>
-                                        <th style="padding:14px 20px; text-align:center; color:#475569; font-weight:700; font-size:12px; border-bottom:2px solid #e2e8f0; white-space:nowrap;">已正式发布</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${deptStats.length === 0 ? '<tr><td colspan="6" style="text-align:center;padding:40px;color:#94a3b8;">暂无部门数据</td></tr>' : 
-                                      deptStats.map((d, i) => {
-                                        const rowBg = i % 2 === 0 ? '#ffffff' : '#fafbfc';
-                                        const cellNum = (val, color) => {
-                                            if (val === 0) return '<span style="color:#cbd5e1; font-weight:400;">0</span>';
-                                            return `<span style="color:${color}; font-weight:700; font-size:14px;">${val}</span>`;
-                                        };
-                                        return `
-                                        <tr style="background:${rowBg}; transition:background 0.15s;" onmouseover="this.style.background='#f0f7ff'" onmouseout="this.style.background='${rowBg}'">
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; font-weight:600; color:var(--text-main); cursor:pointer;" onclick="app.selectDept('${escapeJSStr(d.name)}')">${escapeHTML(d.name)}</td>
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; text-align:center;">${cellNum(d.modules, '#0f172a')}</td>
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; text-align:center;">${cellNum(d.flows, '#0f172a')}</td>
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; text-align:center;">${cellNum(d.sipoc, '#f59e0b')}</td>
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; text-align:center;">${cellNum(d.final, '#6366f1')}</td>
-                                            <td style="padding:13px 20px; border-bottom:1px solid #f1f5f9; text-align:center;">${cellNum(d.published, '#10b981')}</td>
-                                        </tr>`;
-                                      }).join('')
-                                    }
-                                    <tr style="background:#f8fafc; font-weight:700;">
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; color:var(--text-main);">合计</td>
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; text-align:center; color:var(--text-main); font-size:14px;">${totalModules}</td>
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; text-align:center; color:var(--text-main); font-size:14px;">${totalFlows}</td>
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; text-align:center; color:#f59e0b; font-size:14px;">${sipocDone}</td>
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; text-align:center; color:#6366f1; font-size:14px;">${docsFinal}</td>
-                                        <td style="padding:13px 20px; border-top:2px solid #e2e8f0; text-align:center; color:#10b981; font-size:14px;">${docsPublished}</td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                `;
+                const progressLabels = ['架构模块','流程','SIPOC','定稿','已发布'];
+                const progressCells = values => values.map((value,index) => `<td data-label="${progressLabels[index]}">${value}</td>`).join('');
+                const deptsTableHtml = `<table class="overview-progress-table">
+                    <thead><tr>${['部门名称','架构模块 (L1)','流程总数 (L2–L4)','SIPOC 完成','内部已定稿','已正式发布'].map((label,i) => `<th scope="col" aria-label="${label}" title="${label}"><span class="wide-heading">${label}</span><span class="narrow-heading">${['部门',...progressLabels][i]}</span></th>`).join('')}</tr></thead>
+                    <tbody>${deptStats.map(d => `<tr><td><button type="button" onclick="${escapeHTML(deptAction(d.name))}">${escapeHTML(d.name)}</button></td>${progressCells([d.modules,d.flows,d.sipoc,d.final,d.published])}</tr>`).join('') || '<tr><td colspan="6" class="overview-empty">暂无部门数据</td></tr>'}</tbody>
+                    <tfoot><tr><td>合计</td>${progressCells([totalModules,totalFlows,sipocDone,docsFinal,docsPublished])}</tr></tfoot>
+                </table>`;
 
                 allTodos.sort((a, b) => {
                     if (a.done !== b.done) return a.done ? 1 : -1;
@@ -6441,80 +6258,31 @@
                     return dateA.localeCompare(dateB);
                 });
 
-                let deptTodosHtml = '<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 20px; margin-bottom: 30px;">';
-                if(activeDepts.length > 0) {
-                    activeDepts.forEach(deptName => {
-                        const deptTodos = allTodos.filter(t => t.dept === deptName);
-                        const pendingCount = deptTodos.filter(t => !t.done).length;
-                        let tableHtml = '';
-                        if (deptTodos.length === 0) {
-                            tableHtml = `<div style="padding: 40px 20px; text-align: center; color: #94a3b8; font-size: 13px; background: #fff;">🎉 该部门当前无遗留待办事项</div>`;
-                        } else {
-                            let trs = deptTodos.map(t => {
-                                const isDone = !!t.done;
-                                const bg = isDone ? '#f8fafc' : '#ffffff';
-                                const op = isDone ? '0.5' : '1';
-                                const badgeBg = isDone ? '#dcfce7' : '#fee2e2';
-                                const badgeColor = isDone ? '#16a34a' : '#ef4444';
-                                const statusTxt = isDone ? '已闭环' : '待解决';
-                                return `
-                                    <tr style="background:${bg}; opacity:${op}; border-bottom:1px solid #f1f5f9;">
-                                        <td style="padding:10px 12px; cursor:pointer;" onclick="app.navigateToProcess('${t.moduleId}', '${t.processId}')">
-                                            <div style="font-size:10px; color:#94a3b8;">${escapeHTML(t.moduleName)}</div>
-                                            <div style="font-weight:600; color:var(--primary-dark); font-size:12px; margin-top:2px;">${escapeHTML(t.processName)}</div>
-                                        </td>
-                                        <td style="padding:10px 12px; color:#0f172a; font-size:12px; line-height:1.4;">${escapeHTML(t.desc)}</td>
-                                        <td style="padding:10px 12px; color:#0f172a; font-size:12px; white-space:nowrap;">${escapeHTML(t.owner || '-')}</td>
-                                        <td style="padding:10px 12px; font-size:11px; white-space:nowrap; color:#64748b;">${escapeHTML(t.dueDate || '-')}</td>
-                                        <td style="padding:10px 12px; text-align:center;">
-                                            <span style="padding:3px 6px; border-radius:4px; font-size:10px; font-weight:bold; background:${badgeBg}; color:${badgeColor}; white-space:nowrap;">${statusTxt}</span>
-                                        </td>
-                                    </tr>
-                                `;
-                            }).join('');
-                            tableHtml = `
-                                <table style="width: 100%; border-collapse: collapse; text-align: left;">
-                                    <thead>
-                                        <tr style="background: #f1f5f9; color: var(--text-sub); font-size: 11px;">
-                                            <th style="padding: 10px 12px; font-weight: 600; width: 25%;">所属流程</th>
-                                            <th style="padding: 10px 12px; font-weight: 600; width: 35%;">问题描述</th>
-                                            <th style="padding: 10px 12px; font-weight: 600; width: 15%;">责任人</th>
-                                            <th style="padding: 10px 12px; font-weight: 600; width: 15%;">预计完成</th>
-                                            <th style="padding: 10px 12px; font-weight: 600; width: 10%; text-align:center;">状态</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>${trs}</tbody>
-                                </table>
-                            `;
-                        }
-                        deptTodosHtml += `
-                            <div class="dept-todo-card" id="todo-card-${escapeHTML(deptName)}">
-                                <div class="dtc-header">
-                                    <span style="font-weight: 700; color: var(--text-main); font-size: 14px; display:flex; align-items:center; gap:6px;">🏢 ${escapeHTML(deptName)}</span>
-                                    ${pendingCount > 0 ? `<span style="background: #fee2e2; color: #ef4444; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold;">${pendingCount} 项待办</span>` : `<span style="background: #dcfce7; color: #16a34a; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold;">全部清零</span>`}
-                                </div>
-                                <div class="dtc-body">${tableHtml}</div>
-                            </div>
-                        `;
-                    });
+                const deptTodosHtml = `<div class="overview-todo-grid">${activeDepts.map(name => {
+                    const todos = allTodos.filter(todo => todo.dept === name);
+                    if (!todos.length) return '';
+                    const pending = todos.filter(todo => !todo.done).length;
+                    const rows = todos.map(todo => {
+                        const jump = `app.navigateToProcess(${JSON.stringify(todo.moduleId)},${JSON.stringify(todo.processId)})`;
+                        return `<tr><td><button type="button" title="${escapeHTML([todo.moduleName,todo.processName].filter(Boolean).join(' / '))}" onclick="${escapeHTML(jump)}">${escapeHTML(todo.processName)}</button></td>
+                            <td>${escapeHTML(todo.desc)}</td><td>${escapeHTML(todo.owner || '—')}</td><td>${escapeHTML(todo.dueDate || '—')}</td>
+                            <td><span class="${todo.done ? 'closed' : 'pending'}">${todo.done ? '已闭环' : '待解决'}</span></td></tr>`;
+                    }).join('');
+                    return `<section class="dept-todo-card"><header><h3>${escapeHTML(name)}</h3><span>${pending ? pending + ' 项待办' : '已全部闭环'}</span></header>
+                        <div class="overview-todo-table"><table><thead><tr>${['所属流程','问题描述','责任人','预计完成','状态'].map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
+                }).join('')}</div>`;
+
+                const todosHtml = allTodos.length ? deptTodosHtml : '<p class="overview-empty">暂无待办</p>';
+
+                const calendarDays = new Map();
+                for (const event of calEvents) {
+                    if (!calendarDays.has(event.dateStr)) calendarDays.set(event.dateStr, []);
+                    calendarDays.get(event.dateStr).push(event);
                 }
-                deptTodosHtml += '</div>';
-
-                const todosHtml = `
-                    <div style="margin-top:30px; margin-bottom:15px;">
-                        <div style="display:flex; justify-content:space-between; align-items:center;">
-                            <div style="display:flex; align-items:center; gap:8px;">
-                                <div style="width:4px; height:20px; background:var(--danger); border-radius:2px;"></div>
-                                <h3 style="margin:0; font-size:15px; font-weight:700; color:var(--text-main);">部门遗留待办看板</h3>
-                            </div>
-                            <span style="font-size:12px; font-weight:normal; color:var(--text-sub);">全公司共 <strong style="color:var(--danger)">${allTodos.length}</strong> 项，已闭环 <strong style="color:var(--success)">${allTodos.filter(t=>t.done).length}</strong> 项</span>
-                        </div>
-                    </div>
-                    ${deptTodosHtml}
-                `;
-
-                // 日历生成
+                this._overviewCalendarDays = calendarDays;
                 let calendarsHtml = '';
+                const monthChoices = [];
+                const shownMonth = this.overviewMonthOffset || 0;
                 for (let i = -1; i <= 1; i++) {
                     const targetDate = new Date(currentYear, currentMonth + i, 1);
                     const tYear = targetDate.getFullYear(); const tMonth = targetDate.getMonth();
@@ -6528,7 +6296,7 @@
                     for(let day=1; day<=daysInMonth; day++) {
                         const dateStr = `${tYear}-${String(tMonth+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
                         const isToday = (dateStr === formatLocalDate(today));
-                        const daysEvents = calEvents.filter(e => e.dateStr === dateStr);
+                        const daysEvents = calendarDays.get(dateStr) || [];
                         
                         let cellClass = '';
                         if (daysEvents.length > 0) {
@@ -6539,23 +6307,26 @@
                             else if (daysEvents.some(e => e.type === 'id')) cellClass = 'cell-id';
                         }
 
-                        // 给日历 onClick 加上引号
-                        gridHtml += `
-                            <div class="mb-cell ${isToday?'today':''} ${cellClass}">
-                                <div class="mb-day-num">${day}</div>
-                                ${daysEvents.map(e => `<div class="mb-event ev-${e.type}" title="【${escapeHTML(e.dept)}】${e.title}" onclick="app.navigateToProcess('${e.moduleId}', '${e.processId || 'null'}'); event.stopPropagation();"><span style="opacity:0.8; margin-right:3px;">[${escapeHTML(e.dept)}]</span>${e.title}</div>`).join('')}
-                            </div>
-                        `;
+                        const dayNumber = `<span class="mb-day-num">${day}</span>`;
+                        const dateTrigger = daysEvents.length ? `<button type="button" class="mb-event-count" data-calendar-date="${dateStr}"
+                            aria-label="${dateStr}，${daysEvents.length} 个事件" aria-controls="overviewDayDialog" aria-haspopup="dialog"
+                            onclick="app.openOverviewCalendarDay(this)">${dayNumber}<b>${daysEvents.length}</b></button>` : dayNumber;
+                        const preview = daysEvents.slice(0,2).map(e => `<button type="button" class="mb-event ev-${e.type}"
+                            title="${escapeHTML(e.title)} · ${escapeHTML(e.dept)}" aria-label="${escapeHTML(e.title)}，${escapeHTML(e.dept)}"
+                            onclick="${escapeHTML(`app.navigateToProcess(${JSON.stringify(e.moduleId)},${JSON.stringify(e.processId ?? null)})`)}">${escapeHTML(e.title)}</button>`).join('');
+                        gridHtml += `<div class="mb-cell ${isToday?'today':''} ${cellClass}">${dateTrigger}${preview}</div>`;
                     }
-                    let timeTag = i === -1 ? "已过" : (i === 0 ? "本月" : "下月");
-                    let tagColor = i === -1 ? "gray" : (i === 0 ? "primary" : "warning");
-                    calendarsHtml += `<div class="month-block"><div class="mb-header"><span>${tYear}年 ${monthNames[tMonth]}</span><span class="tag" style="color:var(--${tagColor}); background:var(--${tagColor}-light);">${timeTag}</span></div><div class="mb-grid">${gridHtml}</div></div>`;
+                    const label = `${tYear}年 ${monthNames[tMonth]}`;
+                    const relative = ['上月','本月','下月'][i + 1];
+                    monthChoices.push(`<button type="button" data-month-choice="${i}" aria-label="${relative} · ${label}" title="${relative} · ${label}" aria-pressed="${shownMonth === i}" onclick="app.showOverviewMonth(${i})">${tMonth + 1}月</button>`);
+                    calendarsHtml += `<section class="month-block" data-calendar-month="${i}" data-year="${tYear}" ${shownMonth === i ? '' : 'hidden'} aria-label="${label}"><div class="mb-grid">${gridHtml}</div></section>`;
                 }
 
                 const finalCalendarHtml = `
                     <div class="calendar-section">
                         <div class="calendar-title">
-                            执行日历
+                            <h4 class="mb-header" id="overviewCalendarYear">${new Date(currentYear,currentMonth+shownMonth,1).getFullYear()}年</h4>
+                            <div class="overview-month-switch" role="group" aria-label="选择月份">${monthChoices.join('')}</div>
                             <div class="cal-legend">
                                 <span style="display:flex;align-items:center;"><span class="cal-dot dot-arch" style="background:#8b5cf6"></span> 架构</span>
                                 <span style="display:flex;align-items:center;"><span class="cal-dot dot-id" style="background:#3b82f6"></span> 识别</span>
@@ -6565,89 +6336,33 @@
                             </div>
                         </div>
                         <div class="quarter-grid">${calendarsHtml}</div>
+                        <dialog id="overviewDayDialog" aria-labelledby="overviewDayTitle">
+                            <header><h2 id="overviewDayTitle" tabindex="-1"></h2><button type="button" class="board-close" aria-label="关闭当日日程" onclick="this.closest('dialog').close()">×</button></header>
+                            <div class="overview-day-events" tabindex="0" aria-label="当日事件"><ul></ul></div>
+                        </dialog>
                     </div>
                 `;
 
-                // 拼装全景页面
-                container.innerHTML = deptFilterHtml + funnelHtml + detailPanelHtml + deptsTableHtml + todosHtml + finalCalendarHtml;
-                
-                // === 强力重构：除了 depts 外，全部使用 Bar (柱形图) ===
-                const tryRenderChart = async () => {
-                    try {
-                        if (this.currentOverviewTab === 'depts') return;
-
-                        if (!window.Chart) {
-                            const ready = await ensureChartLibraries();
-                            if (!ready || !window.Chart) {
-                                const chartBox = document.getElementById('detailChart')?.parentElement;
-                                if (chartBox) {
-                                    chartBox.innerHTML = '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-weight:700;">图表加载失败，可查看右侧明细</div>';
-                                }
-                                return;
-                            }
-                        }
-                        this._chartRetry = 0;
-                        registerChartDataLabels();
-                        if (this.charts.detail) { try { this.charts.detail.destroy(); } catch(e){} this.charts.detail = null; }
-                        
-                        const ctxDetail = document.getElementById('detailChart');
-                        if (!ctxDetail) return;
-
-                        window.Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-                        window.Chart.defaults.color = '#64748b';
-                        
-                        const pluginConfig = window.ChartDataLabels ? [window.ChartDataLabels] : [];
-                        const labels = deptStats.map(d => escapeHTML(d.name));
-                        
-                        let config = {
-                            type: 'bar',
-                            plugins: pluginConfig,
-                            options: { 
-                                responsive: true, maintainAspectRatio: false, 
-                                layout: { padding: { top: 30 } }, 
-                                scales: { 
-                                    y: { grid: { borderDash: [4,4], color: '#e2e8f0' }, beginAtZero: true, ticks: { precision: 0 } }, 
-                                    x: { grid: { display: false } } 
-                                },
-                                plugins: { 
-                                    legend: { display: false }, 
-                                    datalabels: { anchor: 'end', align: 'top', color: '#64748b', font: { weight: 'bold' }, formatter: v => v > 0 ? v : '' } 
-                                }
-                            }
-                        };
-
-                        if (this.currentOverviewTab === 'modules') {
-                            config.data = { labels, datasets: [{ label:'架构模块(L1)', data: deptStats.map(d=>d.modules), backgroundColor: '#8b5cf6', borderRadius: 4 }] };
-                        } 
-                        else if (this.currentOverviewTab === 'flows') {
-                            config.data = { labels, datasets: [
-                                {label:'L2 (程序)', data: deptStats.map(d=>d.l2), backgroundColor: '#f59e0b', borderRadius: 4}, 
-                                {label:'L3 (指导书)', data: deptStats.map(d=>d.l3), backgroundColor: '#10b981', borderRadius: 4}, 
-                                {label:'L4 (表单)', data: deptStats.map(d=>d.l4), backgroundColor: '#6366f1', borderRadius: 4}
-                            ]};
-                            config.options.scales.x.stacked = true;
-                            config.options.scales.y.stacked = true;
-                            config.options.plugins.legend = { display: true, position: 'top', labels:{usePointStyle:true} };
-                            config.options.plugins.datalabels = { color: '#fff', font: { size: 10, weight: 'bold' }, formatter: v => v > 0 ? v : '', display: ctx => ctx.dataset.data[ctx.dataIndex] > 0 };
-                        }
-                        else if (this.currentOverviewTab === 'sipoc') {
-                            config.data = { labels, datasets: [{ label:'SIPOC 完成数', data: deptStats.map(d=>d.sipoc), backgroundColor: '#f59e0b', borderRadius: 4 }] };
-                        }
-                        else if (this.currentOverviewTab === 'drafting') {
-                            config.data = { labels, datasets: [{ label:'文件编制中', data: deptStats.map(d=>d.drafting), backgroundColor: '#06b6d4', borderRadius: 4 }] };
-                        }
-                        else if (this.currentOverviewTab === 'final') {
-                            config.data = { labels, datasets: [{ label:'内部已定稿', data: deptStats.map(d=>d.final), backgroundColor: '#6366f1', borderRadius: 4 }] };
-                        }
-                        else if (this.currentOverviewTab === 'published') {
-                            config.data = { labels, datasets: [{ label:'已正式发布', data: deptStats.map(d=>d.published), backgroundColor: '#10b981', borderRadius: 4 }] };
-                        }
-
-                        this.charts.detail = new window.Chart(ctxDetail, config);
-                        
-                    } catch(chartErr) { console.error("Chart rendering failed", chartErr); }
-                };
-                setTimeout(tryRenderChart, 50);
+                const sections = [['progress','进度',deptsTableHtml],['todos','待办',todosHtml],['calendar','日历',finalCalendarHtml]];
+                if (this._overviewReturnDate) {
+                    const date = this._overviewReturnDate;
+                    this._overviewReturnDate = null;
+                    requestAnimationFrame(() => requestAnimationFrame(() => {
+                        const trigger = container.querySelector(`button[data-calendar-date="${CSS.escape(date)}"]`);
+                        if (trigger?.offsetWidth) trigger.focus({preventScroll:true});
+                    }));
+                }
+                container.innerHTML = `<div class="overview-report">
+                    ${metricsHtml}${detailPanelHtml}
+                    <section class="overview-lower"><div class="overview-lower-heading"><h2>部门执行情况</h2><nav aria-label="进度、待办与日历">
+                        ${sections.map(([key,title]) => `<button type="button" data-overview-section="${key}" aria-pressed="${key === this.overviewSection}" onclick="app.showOverviewSection('${key}')">${title}</button>`).join('')}
+                    </nav></div>${sections.map(([key,,markup]) => `<div data-overview-pane="${key}" ${key === this.overviewSection ? '' : 'hidden'}>${markup}</div>`).join('')}</section>
+                </div>`;
+                if (fileStage) {
+                    FileViews.layout(container,"board-overview","#overviewChartDetails");
+                    FileViews.bindPager(container, "board-overview", () => this.filterOverviewRecords(this.overviewSearch || ''));
+                }
+                this.selectOverviewChartDept(this.overviewChartDept, true);
 
             } catch(e) {
                 console.error("Overview render error:", e);
@@ -6655,10 +6370,11 @@
             }
         },
 
-        findProcess(pId) { 
+        findProcess(pId, moduleId) { 
             try {
                 if(Array.isArray(this.data.arch)) {
                     for (let m of this.data.arch) { 
+                        if (moduleId != null && String(m.id) !== String(moduleId)) continue;
                         if (Array.isArray(m.subs)) { 
                             let p = m.subs.find(s => String(s.id) === String(pId)); 
                             if (p) return p; 
@@ -6669,642 +6385,11 @@
             return null; 
         },
 
-        findModuleProcess(moduleId, pId) {
-            const m = Array.isArray(this.data.arch)
-                ? this.data.arch.find(a => String(a.id) === String(moduleId))
-                : null;
-            const p = m && Array.isArray(m.subs)
-                ? m.subs.find(s => String(s.id) === String(pId))
-                : null;
-            return { m, p };
-        },
-
         isSpecialAdmin() {
             return (
                 (window.__specialSessionUser && window.__specialSessionUser.role === 'admin') ||
                 (window.__currentUser && window.__currentUser.role === 'admin')
             );
-        },
-
-        countExecutionAuditIssues(processNode) {
-            const items = processNode?.executionAudit && Array.isArray(processNode.executionAudit.items)
-                ? processNode.executionAudit.items
-                : [];
-            return items.filter(item => ['partial', 'issue', 'evidence'].includes(item.result)).length;
-        },
-
-        getExecutionAuditCategoryDefs() {
-            return [
-                { key: 'all', label: '全部检查项' },
-                { key: 'responsibility', label: '责任执行' },
-                { key: 'input', label: '输入触发' },
-                { key: 'output', label: '输出证据' },
-                { key: 'record', label: '记录留痕' },
-                { key: 'issue', label: '异常整改' },
-            ];
-        },
-
-        auditCategoryLabel(key) {
-            const hit = this.getExecutionAuditCategoryDefs().find(item => item.key === key);
-            return hit ? hit.label : '责任执行';
-        },
-
-        inferExecutionAuditCategory(item = {}) {
-            if (item.category) return item.category;
-            if (['partial', 'issue', 'evidence'].includes(item.result) || item.issue || item.action) return 'issue';
-            const text = [item.output, item.method, item.task].join(' ');
-            if (/记录|证据|留痕|表|单|报告|系统|DCC/i.test(text)) return 'record';
-            if (item.output) return 'output';
-            if (item.input) return 'input';
-            return 'responsibility';
-        },
-
-        getAuditOperatorName() {
-            const user = window.__specialSessionUser || window.__currentUser || {};
-            return user.displayName || user.username || user.name || '管理员';
-        },
-
-        formatAuditDate(value) {
-            if (!value) return '-';
-            try {
-                return new Date(value).toLocaleDateString('zh-CN', { hour12: false });
-            } catch (e) {
-                return value;
-            }
-        },
-
-        getExecutionAuditItems(processNode) {
-            const savedItems = processNode?.executionAudit && Array.isArray(processNode.executionAudit.items)
-                ? processNode.executionAudit.items
-                : [];
-            const savedMap = new Map(savedItems.map(item => [item.sourceKey || item.id, item]));
-            const sipocSteps = processNode?.sipoc && Array.isArray(processNode.sipoc.steps)
-                ? processNode.sipoc.steps.filter(step => {
-                    return ['p', 'action', 'role', 'evidence', 'o'].some(key => String(step?.[key] || '').trim());
-                })
-                : [];
-
-            const generated = sipocSteps.map((step, idx) => {
-                const sourceKey = `sipoc-${idx}`;
-                const previous = savedMap.get(sourceKey) || {};
-                const taskText = [step.p, step.action].filter(v => String(v || '').trim()).join('：');
-                const outputText = [step.o, step.evidence].filter(v => String(v || '').trim()).join(' / ');
-                return {
-                    source: 'SIPOC',
-                    sourceKey,
-                    category: previous.category || 'responsibility',
-                    owner: previous.owner ?? step.role ?? step.s ?? processNode?.sipoc?.meta?.owner ?? '',
-                    task: previous.task ?? taskText,
-                    input: previous.input ?? step.i ?? '',
-                    output: previous.output ?? outputText,
-                    method: previous.method ?? (step.evidence ? '抽查记录/证据' : '访谈确认执行'),
-                    result: previous.result || 'not_checked',
-                    issue: previous.issue || '',
-                    severity: previous.severity || '',
-                    action: previous.action || '',
-                    due: previous.due || '',
-                    auditNote: previous.auditNote || '',
-                    evidenceFiles: Array.isArray(previous.evidenceFiles) ? previous.evidenceFiles : [],
-                };
-            });
-
-            const manual = savedItems
-                .filter(item => !String(item.sourceKey || '').startsWith('sipoc-'))
-                .map(item => ({
-                    ...item,
-                    source: item.source || '人工',
-                    category: item.category || this.inferExecutionAuditCategory(item),
-                    auditNote: item.auditNote || '',
-                    evidenceFiles: Array.isArray(item.evidenceFiles) ? item.evidenceFiles : [],
-                }));
-
-            return generated.concat(manual).map(item => ({
-                ...item,
-                category: this.inferExecutionAuditCategory(item),
-            }));
-        },
-
-        getExecutionAuditStats(items) {
-            const total = items.length;
-            const checked = items.filter(item => item.result && item.result !== 'not_checked').length;
-            const issues = items.filter(item => ['partial', 'issue', 'evidence'].includes(item.result)).length;
-            const ok = items.filter(item => item.result === 'ok').length;
-            const na = items.filter(item => item.result === 'na').length;
-            const pending = items.filter(item => item.result === 'pending').length;
-            const progress = total ? Math.round((checked / total) * 100) : 0;
-            const byCategory = {};
-            this.getExecutionAuditCategoryDefs().filter(c => c.key !== 'all').forEach(c => {
-                byCategory[c.key] = { label: c.label, total: 0, issues: 0 };
-            });
-            items.forEach(item => {
-                const cat = this.inferExecutionAuditCategory(item);
-                if (!byCategory[cat]) byCategory[cat] = { label: this.auditCategoryLabel(cat), total: 0, issues: 0 };
-                byCategory[cat].total++;
-                if (['partial', 'issue', 'evidence'].includes(item.result)) byCategory[cat].issues++;
-            });
-            const bySeverity = { major: 0, normal: 0, minor: 0 };
-            items.forEach(item => {
-                if (['partial', 'issue', 'evidence'].includes(item.result) && bySeverity[item.severity] !== undefined) {
-                    bySeverity[item.severity]++;
-                }
-            });
-            const evidenceCount = items.reduce((sum, item) => sum + (Array.isArray(item.evidenceFiles) ? item.evidenceFiles.length : 0), 0);
-            return { total, checked, issues, ok, na, pending, progress, byCategory, bySeverity, evidenceCount };
-        },
-
-        auditResultOptions(selected = 'not_checked') {
-            const options = [
-                ['not_checked', '未检查'],
-                ['ok', '已执行'],
-                ['partial', '部分执行'],
-                ['issue', '未执行'],
-                ['evidence', '无证据'],
-                ['na', '不适用'],
-                ['pending', '待确认'],
-            ];
-            return options.map(([value, label]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`).join('');
-        },
-
-        auditSeverityOptions(selected = '') {
-            const options = [
-                ['', '-'],
-                ['major', '重大'],
-                ['normal', '一般'],
-                ['minor', '轻微'],
-            ];
-            return options.map(([value, label]) => `<option value="${value}" ${selected === value ? 'selected' : ''}>${label}</option>`).join('');
-        },
-
-        auditCategoryOptions(selected = 'responsibility') {
-            return this.getExecutionAuditCategoryDefs()
-                .filter(item => item.key !== 'all')
-                .map(item => `<option value="${item.key}" ${selected === item.key ? 'selected' : ''}>${item.label}</option>`)
-                .join('');
-        },
-
-        auditResultLabel(value = 'not_checked') {
-            const labels = {
-                not_checked: '未检查',
-                ok: '已执行',
-                partial: '部分执行',
-                issue: '未执行',
-                evidence: '无证据',
-                na: '不适用',
-                pending: '待确认',
-            };
-            return labels[value] || labels.not_checked;
-        },
-
-        auditSeverityLabel(value = '') {
-            const labels = {
-                major: '重大',
-                normal: '一般',
-                minor: '轻微',
-            };
-            return labels[value] || '-';
-        },
-
-        auditSummaryText(value = '', fallback = '-') {
-            const text = String(value || '').replace(/\s+/g, ' ').trim();
-            return text || fallback;
-        },
-
-        createAuditHiddenField(field, value = '') {
-            return `<textarea class="audit-hidden-field" data-field="${escapeHTML(field)}">${escapeHTML(value || '')}</textarea>`;
-        },
-
-        createAuditEvidenceTagHtml(file) {
-            const id = escapeHTML(file.fileId || file.id || '');
-            const name = escapeHTML(file.name || file.fileName || '证据');
-            const isImg = /image\//i.test(file.mime || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
-            const url = `/api/attachments/${encodeURIComponent(file.fileId || file.id)}`;
-            const inner = isImg
-                ? `<img src="${url}" alt="${name}" loading="lazy">`
-                : `<span class="audit-evi-doc" title="${name}">📄 ${name.length > 14 ? name.slice(0, 14) + '…' : name}</span>`;
-            return `<div class="audit-evi-tag" data-evi-id="${id}">
-                <a href="${url}" target="_blank" rel="noopener">${inner}</a>
-                <button type="button" class="audit-evi-del" title="移除" onclick="event.stopPropagation(); app.removeAuditEvidence(this)">×</button>
-            </div>`;
-        },
-
-        createExecutionAuditRowHtml(item = {}, index = 0) {
-            const sourceKey = item.sourceKey || `manual-${Date.now()}-${index}`;
-            const source = item.source || '人工';
-            const category = this.inferExecutionAuditCategory(item);
-            const result = item.result || 'not_checked';
-            const severity = item.severity || '';
-            const isManual = !String(sourceKey).startsWith('sipoc-');
-            const evidenceFiles = Array.isArray(item.evidenceFiles) ? item.evidenceFiles : [];
-            const evidenceHtml = evidenceFiles.map(f => this.createAuditEvidenceTagHtml(f)).join('');
-            return `
-                <tr class="ax-row result-${escapeHTML(result)}" data-source-key="${escapeHTML(sourceKey)}" data-source="${escapeHTML(source)}" data-category="${escapeHTML(category)}" data-result="${escapeHTML(result)}" data-severity="${escapeHTML(severity)}">
-                    <td class="ax-num">${index + 1}</td>
-                    <td class="ax-src"><span class="tag tag-info">${escapeHTML(source)}</span></td>
-                    <td><select class="ax-cell ax-cat" data-field="category" onchange="app.updateAuditCardField(this, 'category')">${this.auditCategoryOptions(category)}</select></td>
-                    <td><textarea class="ax-cell ax-task" data-field="task" rows="1" placeholder="检查重点" oninput="app.updateAuditCardField(this, 'task'); app.autoGrowAuditCell(this)">${escapeHTML(item.task || '')}</textarea></td>
-                    <td><input type="text" class="ax-cell" data-field="owner" value="${escapeHTML(item.owner || '')}" placeholder="责任" oninput="app.updateAuditCardField(this, 'owner')"></td>
-                    <td><textarea class="ax-cell" data-field="output" rows="1" placeholder="输出/证据" oninput="app.updateAuditCardField(this, 'output'); app.autoGrowAuditCell(this)">${escapeHTML(item.output || '')}</textarea></td>
-                    <td><input type="text" class="ax-cell" data-field="method" value="${escapeHTML(item.method || '')}" placeholder="抽样/方法" oninput="app.updateAuditCardField(this, 'method')"></td>
-                    <td><select class="ax-cell ax-result result-${escapeHTML(result)}" data-field="result" onchange="app.updateAuditCardField(this, 'result')">${this.auditResultOptions(result)}</select></td>
-                    <td><select class="ax-cell ax-sev severity-${escapeHTML(severity || 'none')}" data-field="severity" onchange="app.updateAuditCardField(this, 'severity')">${this.auditSeverityOptions(severity)}</select></td>
-                    <td><textarea class="ax-cell" data-field="auditNote" rows="1" placeholder="实际执行情况/发现" oninput="app.updateAuditCardField(this, 'auditNote'); app.autoGrowAuditCell(this)">${escapeHTML(item.auditNote || '')}</textarea></td>
-                    <td><textarea class="ax-cell" data-field="issue" rows="1" placeholder="问题描述" oninput="app.updateAuditCardField(this, 'issue'); app.autoGrowAuditCell(this)">${escapeHTML(item.issue || '')}</textarea></td>
-                    <td><textarea class="ax-cell" data-field="action" rows="1" placeholder="整改要求" oninput="app.updateAuditCardField(this, 'action'); app.autoGrowAuditCell(this)">${escapeHTML(item.action || '')}</textarea></td>
-                    <td><input type="date" class="ax-cell ax-date" data-field="due" value="${escapeHTML(item.due || '')}" oninput="app.updateAuditCardField(this, 'due')"></td>
-                    <td class="ax-evi" tabindex="0" onpaste="app.handleAuditPaste(event, this)" ondragover="event.preventDefault(); this.classList.add('is-drop')" ondragleave="this.classList.remove('is-drop')" ondrop="app.handleAuditDrop(event, this)" title="粘贴截图 / 拖拽 / 点击上传">
-                        <div class="ax-evi-grid" data-evidence-grid>${evidenceHtml}</div>
-                        <label class="ax-evi-upload" title="上传">+<input type="file" multiple style="display:none" onchange="app.handleAuditFileInput(event, this)"></label>
-                    </td>
-                    <td class="ax-act"><button type="button" class="ax-del" title="删除" onclick="app.deleteExecutionAuditRow(this)">×</button></td>
-                    <td class="audit-card-hidden">${this.createAuditHiddenField('input', item.input || '')}</td>
-                </tr>`;
-        },
-
-        autoGrowAuditCell(el) {
-            if (!el) return;
-            el.style.height = 'auto';
-            el.style.height = Math.min(el.scrollHeight, 180) + 'px';
-        },
-
-        renderAuditDashboardHtml(moduleNode, processNode, items, stats) {
-            const passRate = stats.total ? Math.round((stats.ok / stats.total) * 100) : 0;
-            const catRows = Object.values(stats.byCategory)
-                .filter(c => c.total > 0)
-                .sort((a, b) => b.issues - a.issues || b.total - a.total)
-                .map(c => {
-                    const okPct = c.total ? Math.round(((c.total - c.issues) / c.total) * 100) : 0;
-                    return `<tr>
-                        <td>${escapeHTML(c.label)}</td>
-                        <td class="adb-bar-cell"><div class="adb-bar"><i style="width:${okPct}%"></i></div></td>
-                        <td class="num">${c.total - c.issues}/${c.total}</td>
-                        <td class="num">${okPct}%</td>
-                    </tr>`;
-                }).join('') || '<tr><td colspan="4" class="adb-empty">暂无数据</td></tr>';
-            const sev = stats.bySeverity || { major: 0, normal: 0, minor: 0 };
-            const moduleId = moduleNode?.id ?? '';
-            const pId = processNode?.id ?? '';
-            return `
-                <section class="adb-card">
-                    <div class="adb-head">
-                        <div class="adb-title">
-                            <h4>文件稽核结果看板</h4>
-                            <span class="adb-sub">${escapeHTML(processNode?.l2 || '')} · ${escapeHTML(moduleNode?.dept || '')}</span>
-                        </div>
-                        <button type="button" class="adb-export" onclick="app.exportAuditIssues('${escapeJSStr(moduleId)}','${escapeJSStr(pId)}')">导出问题清单</button>
-                    </div>
-                    <div class="adb-stats">
-                        <div class="adb-stat"><div class="lbl">检查项</div><div class="val">${stats.total}</div></div>
-                        <div class="adb-stat"><div class="lbl">已执行</div><div class="val ok">${stats.ok}</div></div>
-                        <div class="adb-stat"><div class="lbl">问题项</div><div class="val issue">${stats.issues}</div></div>
-                        <div class="adb-stat"><div class="lbl">不适用</div><div class="val">${stats.na}</div></div>
-                        <div class="adb-stat"><div class="lbl">未检查</div><div class="val warn">${stats.total - stats.checked}</div></div>
-                        <div class="adb-stat"><div class="lbl">合格率</div><div class="val rate">${passRate}<em>%</em></div></div>
-                    </div>
-                    <div class="adb-split">
-                        <div class="adb-panel">
-                            <div class="adb-panel-title">类别合格率</div>
-                            <table class="adb-tbl"><tbody>${catRows}</tbody></table>
-                        </div>
-                        <div class="adb-panel">
-                            <div class="adb-panel-title">问题严重度分布</div>
-                            <div class="adb-sev">
-                                <div class="adb-sev-item sev-major"><div class="num">${sev.major || 0}</div><div class="lbl">重大</div></div>
-                                <div class="adb-sev-item sev-normal"><div class="num">${sev.normal || 0}</div><div class="lbl">一般</div></div>
-                                <div class="adb-sev-item sev-minor"><div class="num">${sev.minor || 0}</div><div class="lbl">轻微</div></div>
-                                <div class="adb-sev-item sev-evi"><div class="num">${stats.evidenceCount}</div><div class="lbl">证据数</div></div>
-                            </div>
-                        </div>
-                    </div>
-                </section>`;
-        },
-
-        renderExecutionAuditHtml(moduleNode, processNode) {
-            const items = this.getExecutionAuditItems(processNode);
-            const stats = this.getExecutionAuditStats(items);
-            const dccCount = this.countDccFiles(processNode);
-            const operator = this.getAuditOperatorName();
-            const updatedAt = processNode?.executionAudit?.updatedAt
-                ? new Date(processNode.executionAudit.updatedAt).toLocaleString('zh-CN', { hour12: false })
-                : '尚未保存稽核记录';
-            const rowsHtml = items.length
-                ? items.map((item, index) => this.createExecutionAuditRowHtml(item, index)).join('')
-                : '';
-            const categoryTabs = this.getExecutionAuditCategoryDefs().map((item, index) => {
-                const count = item.key === 'all' ? items.length : items.filter(row => this.inferExecutionAuditCategory(row) === item.key).length;
-                return `<button type="button" class="audit-tab-btn ${index === 0 ? 'active' : ''}" data-audit-filter="${item.key}" onclick="app.filterExecutionAuditCategory('${item.key}')">${item.label} <span>${count}</span></button>`;
-            }).join('');
-            const statusText = processNode?.executionAudit?.updatedAt ? '已保存稽核记录' : '尚未保存稽核记录';
-            const statusClass = processNode?.executionAudit?.updatedAt ? 'saved' : 'draft';
-
-            return `
-                <div class="audit-shell audit-shell-v2" data-version="20260611-audit-checklist-board">
-                    <section class="audit-topbar">
-                        ${this.renderAuditDashboardHtml(moduleNode, processNode, items, stats)}
-                        <aside class="audit-file-side">
-                            <div class="audit-file-side-head">
-                                <div class="audit-file-icon">稽</div>
-                                <div>
-                                    <h3>${escapeHTML(processNode?.l2 || '未命名流程')}</h3>
-                                    <span class="audit-file-status">${escapeHTML(processNode?.status || '未开始')}</span>
-                                </div>
-                            </div>
-                            <ul class="audit-file-side-meta">
-                                <li><span>所属部门</span><b>${escapeHTML(moduleNode?.dept || '-')}</b></li>
-                                <li><span>业务模块</span><b>${escapeHTML(moduleNode?.l1 || '-')}</b></li>
-                                <li><span>文件层级</span><b>${escapeHTML(processNode?.level || '-')}</b></li>
-                                <li><span>DCC 文件</span><b>${dccCount}</b></li>
-                                <li><span>稽核人</span><b>${escapeHTML(operator)}</b></li>
-                                <li><span>稽核日期</span><b>${this.formatAuditDate(new Date())}</b></li>
-                                <li class="audit-file-side-status"><span>记录状态</span><b class="audit-status-${statusClass}">${escapeHTML(statusText)}</b></li>
-                                <li class="audit-file-side-updated"><span>上次更新</span><b>${escapeHTML(updatedAt)}</b></li>
-                            </ul>
-                        </aside>
-                    </section>
-
-                    <section class="audit-tabbar">
-                        ${categoryTabs}
-                        <div class="audit-tab-spacer"></div>
-                        <button type="button" class="audit-add-btn" onclick="app.addExecutionAuditManualRow()">+ 新增人工检查项</button>
-                    </section>
-
-                    <div class="ax-wrap">
-                        <table class="ax-tbl">
-                            <colgroup>
-                                <col style="width:42px"><col style="width:60px"><col style="width:96px">
-                                <col style="width:260px"><col style="width:96px"><col style="width:200px">
-                                <col style="width:140px"><col style="width:100px"><col style="width:80px">
-                                <col style="width:220px"><col style="width:200px"><col style="width:200px">
-                                <col style="width:130px"><col style="width:170px"><col style="width:42px">
-                            </colgroup>
-                            <thead>
-                                <tr>
-                                    <th>#</th><th>来源</th><th>类别</th><th>检查重点</th><th>责任对象</th>
-                                    <th>输出 / 证据要求</th><th>抽样 / 方法</th><th>执行判定</th><th>等级</th>
-                                    <th>稽核记录</th><th>问题描述</th><th>整改要求</th><th>整改截止</th>
-                                    <th>证据</th><th></th>
-                                </tr>
-                            </thead>
-                            <tbody id="executionAuditRows">
-                                ${rowsHtml || `<tr><td colspan="15" class="audit-empty">当前节点还没有可稽核检查项。可以先补 SIPOC 的责任 / 动作 / 输出，或点上方「新增人工检查项」。</td></tr>`}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>`;
-        },
-
-        filterExecutionAuditCategory(category) {
-            document.querySelectorAll('.audit-tab-btn').forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.auditFilter === category);
-            });
-            document.querySelectorAll('#executionAuditRows .ax-row').forEach(row => {
-                row.hidden = category !== 'all' && row.dataset.category !== category;
-            });
-        },
-
-        updateAuditCardField(control, field) {
-            const row = control?.closest('.ax-row');
-            if (!row) return;
-            const value = control.value || '';
-            if (field === 'result') {
-                row.dataset.result = value;
-                row.classList.forEach(c => { if (c.startsWith('result-')) row.classList.remove(c); });
-                row.classList.add('result-' + value);
-                control.className = 'ax-cell ax-result result-' + value;
-            } else if (field === 'severity') {
-                row.dataset.severity = value;
-                control.className = 'ax-cell ax-sev severity-' + (value || 'none');
-            } else if (field === 'category') {
-                row.dataset.category = value;
-            }
-        },
-
-        addExecutionAuditManualRow() {
-            const tbody = document.getElementById('executionAuditRows');
-            if (!tbody) return;
-            const empty = tbody.querySelector(':scope > tr > .audit-empty');
-            if (empty) empty.closest('tr').remove();
-            const index = tbody.querySelectorAll('.ax-row').length;
-            tbody.insertAdjacentHTML('beforeend', this.createExecutionAuditRowHtml({
-                source: '人工',
-                sourceKey: `manual-${Date.now()}-${index}`,
-                category: 'responsibility',
-                result: 'not_checked',
-                method: '现场抽查 / 访谈确认',
-            }, index));
-            this.filterExecutionAuditCategory('all');
-            const rows = tbody.querySelectorAll('.ax-row');
-            const newRow = rows[rows.length - 1];
-            if (newRow) {
-                newRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                newRow.querySelectorAll('textarea').forEach(t => this.autoGrowAuditCell(t));
-            }
-        },
-
-        deleteExecutionAuditRow(button) {
-            const row = button?.closest('.ax-row');
-            if (!row) return;
-            if (!confirm('删除该检查项？')) return;
-            row.remove();
-            document.querySelectorAll('#executionAuditRows .ax-row .ax-num').forEach((cell, idx) => {
-                cell.textContent = String(idx + 1);
-            });
-        },
-
-        _detectAuditFileKind(file) {
-            const mime = (file.type || '').toLowerCase();
-            const name = (file.name || '').toLowerCase();
-            if (mime.startsWith('image/') || /\.(png|jpe?g|svg|gif|webp|bmp)$/.test(name)) return 'image';
-            if (mime === 'application/pdf' || /\.pdf$/.test(name)) return 'pdf';
-            if (/sheet|excel|csv/.test(mime) || /\.(xlsx|xls|csv)$/.test(name)) return 'form';
-            if (/word|officedocument\.wordprocessingml/.test(mime) || /\.(docx|doc)$/.test(name)) return 'word';
-            return 'image';
-        },
-
-        async _uploadAuditFile(file) {
-            const kind = this._detectAuditFileKind(file);
-            let name = file.name || `paste-${Date.now()}.${kind === 'image' ? 'png' : 'bin'}`;
-            if (/^image\.(png|jpe?g)$/i.test(name)) {
-                name = `paste-${Date.now()}.${name.split('.').pop()}`;
-            }
-            const res = await fetch('/api/dcc/upload', {
-                method: 'POST',
-                credentials: 'include',
-                headers: {
-                    'Content-Type': file.type || 'application/octet-stream',
-                    'X-File-Name': encodeURIComponent(name),
-                    'X-Dcc-Kind': kind,
-                },
-                body: file,
-            });
-            if (!res.ok) {
-                let msg = '上传失败 ' + res.status;
-                try { const j = await res.json(); if (j.error) msg = j.error; } catch (_) {}
-                throw new Error(msg);
-            }
-            const json = await res.json();
-            return {
-                fileId: json.fileId || json.id,
-                name: json.name || name,
-                mime: json.contentType || json.mime || file.type || '',
-                size: json.size || file.size || 0,
-                kind,
-            };
-        },
-
-        async _appendAuditEvidence(row, files) {
-            if (!row || !files || !files.length) return;
-            const grid = row.querySelector('[data-evidence-grid]');
-            if (!grid) return;
-            for (const file of files) {
-                const placeholder = document.createElement('div');
-                placeholder.className = 'audit-evi-tag audit-evi-uploading';
-                placeholder.textContent = '…';
-                grid.appendChild(placeholder);
-                try {
-                    const meta = await this._uploadAuditFile(file);
-                    placeholder.outerHTML = this.createAuditEvidenceTagHtml(meta);
-                } catch (e) {
-                    placeholder.textContent = '失败';
-                    placeholder.classList.add('audit-evi-failed');
-                    if (typeof showToast === 'function') showToast(e.message || '证据上传失败', 'error');
-                }
-            }
-        },
-
-        handleAuditPaste(event, zone) {
-            const items = event.clipboardData?.items;
-            if (!items) return;
-            const files = [];
-            for (const it of items) {
-                if (it.kind === 'file') {
-                    const f = it.getAsFile();
-                    if (f) files.push(f);
-                }
-            }
-            if (!files.length) return;
-            event.preventDefault();
-            const row = zone.closest('.ax-row');
-            this._appendAuditEvidence(row, files);
-        },
-
-        handleAuditDrop(event, zone) {
-            event.preventDefault();
-            zone.classList.remove('is-drop');
-            const files = Array.from(event.dataTransfer?.files || []);
-            if (!files.length) return;
-            const row = zone.closest('.ax-row');
-            this._appendAuditEvidence(row, files);
-        },
-
-        handleAuditFileInput(event, input) {
-            const row = input.closest('.ax-row');
-            const files = Array.from(input.files || []);
-            this._appendAuditEvidence(row, files);
-            input.value = '';
-        },
-
-        removeAuditEvidence(button) {
-            const tag = button?.closest('.audit-evi-tag');
-            if (!tag) return;
-            tag.remove();
-        },
-
-        exportAuditIssues(moduleId, pId) {
-            const { m, p } = this.findModuleProcess(moduleId, pId);
-            if (!m || !p) {
-                if (typeof showToast === 'function') showToast('未找到流程节点', 'error');
-                return;
-            }
-            let items = this.collectAuditCardsFromDom();
-            if (!items.length) items = this.getExecutionAuditItems(p);
-            const issues = items.filter(i => ['partial', 'issue', 'evidence'].includes(i.result));
-            if (!issues.length) {
-                if (typeof showToast === 'function') showToast('当前没有需要导出的问题项', 'info');
-                return;
-            }
-            const headers = ['序号', '类别', '检查重点', '责任对象', '执行判定', '问题等级', '稽核记录', '问题描述', '整改要求', '整改截止', '证据数', '抽样方法'];
-            const rows = issues.map((it, idx) => [
-                idx + 1,
-                this.auditCategoryLabel(this.inferExecutionAuditCategory(it)),
-                it.task || '',
-                it.owner || '',
-                this.auditResultLabel(it.result),
-                this.auditSeverityLabel(it.severity),
-                it.auditNote || '',
-                it.issue || '',
-                it.action || '',
-                it.due || '',
-                Array.isArray(it.evidenceFiles) ? it.evidenceFiles.length : 0,
-                it.method || '',
-            ]);
-            const csv = '﻿' + [headers, ...rows].map(r => r.map(c => {
-                const s = String(c ?? '').replace(/"/g, '""');
-                return /[",\n\r]/.test(s) ? `"${s}"` : s;
-            }).join(',')).join('\r\n');
-            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const stamp = new Date().toISOString().slice(0, 10);
-            a.href = url;
-            a.download = `稽核问题清单_${m.dept || ''}_${p.l2 || ''}_${stamp}.csv`;
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-        },
-
-        collectAuditCardsFromDom() {
-            const rows = Array.from(document.querySelectorAll('#executionAuditRows .ax-row'));
-            return rows.map((row, idx) => {
-                const read = (field) => (row.querySelector(`[data-field="${field}"]`)?.value || '').trim();
-                const evidenceFiles = Array.from(row.querySelectorAll('.audit-evi-tag[data-evi-id]')).map(tag => ({
-                    fileId: tag.dataset.eviId,
-                    name: tag.querySelector('img')?.alt || tag.querySelector('.audit-evi-doc')?.textContent || '证据',
-                    mime: tag.querySelector('img') ? 'image/*' : '',
-                }));
-                const sourceKey = row.dataset.sourceKey || `audit-${Date.now()}-${idx}`;
-                return {
-                    id: sourceKey,
-                    sourceKey,
-                    source: row.dataset.source || '人工',
-                    category: read('category') || row.dataset.category || 'responsibility',
-                    owner: read('owner'),
-                    task: read('task'),
-                    input: read('input'),
-                    output: read('output'),
-                    method: read('method'),
-                    result: read('result') || 'not_checked',
-                    issue: read('issue'),
-                    severity: read('severity'),
-                    action: read('action'),
-                    due: read('due'),
-                    auditNote: read('auditNote'),
-                    evidenceFiles,
-                };
-            });
-        },
-
-        async saveExecutionAudit(moduleId, pId) {
-            if (window.__specialBoardReadOnly || !this.isSpecialAdmin()) {
-                showToast('文件稽核仅管理员可保存', 'error');
-                return false;
-            }
-            const { p } = this.findModuleProcess(moduleId, pId);
-            if (!p) {
-                showToast('未找到当前流程节点', 'error');
-                return false;
-            }
-            const items = this.collectAuditCardsFromDom().filter(item =>
-                item.owner || item.task || item.output || item.issue || item.action || item.auditNote || (item.evidenceFiles && item.evidenceFiles.length)
-            );
-
-            p.executionAudit = {
-                updatedAt: new Date().toISOString(),
-                items,
-            };
-            await this.save();
-            this.renderDeptView();
-            document.getElementById('appModal')?.close();
-            showToast('文件稽核记录已保存');
-            return true;
         },
 
         currentModalAction: null, currentModalData: null,
@@ -7316,7 +6401,8 @@
                 const body = document.getElementById('modalFormContainer');
                 
                 this.currentModalAction = mode; this.currentModalData = data;
-                modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal', 'audit-modal'); body.style.display = 'block'; modal.style.height = 'auto';
+                modal.classList.remove('wide-modal', 'guide-modal', 'org-settings-modal', 'org-transfer-modal', 'plan-report-wide-modal'); body.style.display = 'block';
+                modal.style.height = ['addProcess','editProcess','todo','sipoc'].includes(mode) ? 'fit-content' : 'auto';
 
                 // 每次打开都还原 footer 到默认状态，防止 todo/sipoc 模式修改后污染后续调用
                 document.getElementById('modalFooter').innerHTML = `
@@ -7324,9 +6410,13 @@
                     <button class="btn btn-primary" id="modalSubmitBtn">保存</button>
                 `;
                 const btn = document.getElementById('modalSubmitBtn');
-                btn.onclick = () => this.handleModalSubmit();
+                btn.onclick = () => {
+                    if ((mode === 'addPlan' || mode === 'editPlan') && [...body.querySelectorAll('[required]')].some(field => !field.reportValidity())) return;
+                    this.handleModalSubmit();
+                };
 
                 let html = '';
+                let sipocRows;
                 if (mode === 'addDept') { title.innerText = "新增部门"; html = `<input type="text" id="inpName" class="form-input" placeholder="输入部门名称">`; } 
                 else if (mode === 'addL1' || mode === 'editL1') {
                     title.innerText = mode === 'addL1' ? "新增业务模块" : "编辑业务模块"; 
@@ -7338,8 +6428,8 @@
                         if(m.level) mLevel = m.level;
                     }
                     html = `
-                        <div class="form-group"><label class="form-label">模块名称</label><input type="text" id="inpName" class="form-input" value="${escapeHTML(mName)}"></div>
-                        <div class="form-group" style="margin-top:10px;"><label class="form-label">模块文件层级</label>
+                        <div class="form-group"><label class="form-label" for="inpName">模块名称</label><input type="text" id="inpName" class="form-input" value="${escapeHTML(mName)}"></div>
+                        <div class="form-group"><label class="form-label" for="inpLevel">模块文件层级</label>
                             <select id="inpLevel" class="form-select">
                                 <option value="L1" ${mLevel==='L1'?'selected':''}>L1 (架构手册)</option>
                                 <option value="L2" ${mLevel==='L2'?'selected':''}>L2 (程序文件)</option>
@@ -7347,16 +6437,21 @@
                                 <option value="L4" ${mLevel==='L4'?'selected':''}>L4 (表单/记录)</option>
                             </select>
                         </div>
-                        <div class="form-group" style="margin-top:10px;"><label class="form-label">架构确认日期</label><input type="date" id="inpArchDate" class="form-input" value="${escapeHTML(mDate)}"></div>
+                        <div class="form-group"><label class="form-label" for="inpArchDate">架构确认日期</label><input type="date" id="inpArchDate" class="form-input" value="${escapeHTML(mDate)}"></div>
                     `;
                 } 
                 else if (mode === 'addProcess' || mode === 'editProcess') {
-                    title.innerText = mode === 'addProcess' ? "新增流程" : "编辑流程属性"; let def = { l2:'', level:'L3', status:'未开始', progress:0 }; let dates = { dateId:'', dateSipoc:'', dateDoc:'', dateFinal:'' }; 
-                    if (mode === 'addProcess') { dates = getDefaultDates(); } else if (mode === 'editProcess') { const m = this.data.arch.find(a => String(a.id) === String(data.moduleId)); const s = m.subs.find(sub => String(sub.id) === String(data.pId)); def = { ...s }; dates = { dateId: s.dateId || s.startTime || '', dateSipoc: s.dateSipoc || '', dateDoc: s.dateDoc || '', dateFinal: s.dateFinal || '' }; }
+                    title.innerText = mode === 'addProcess' ? "新增流程" : "编辑流程属性";
+                    const def = mode === 'addProcess'
+                        ? { l2:'', level:'L3', status:'未开始', progress:0, ...getDefaultDates() }
+                        : this.data.arch.find(m => String(m.id) === String(data.moduleId)).subs.find(p => String(p.id) === String(data.pId));
+                    const dateInput = ({key,input,label}) => `<div class="form-group"><label class="form-label" for="${input}">${label}</label><input type="date" id="${input}" class="form-input" value="${escapeHTML(processMilestoneDate(def,key))}"></div>`;
+                    const dateRows = [processMilestones.slice(0,2), processMilestones.slice(2)]
+                        .map(pair => `<div class="structure-form-pair">${pair.map(dateInput).join('')}</div>`).join('');
                     html = `
-                        <div class="form-group"><label class="form-label">流程名称</label><input type="text" id="inpName" class="form-input" value="${escapeHTML(def.l2)}"></div>
-                        <div style="display:flex; gap:15px; margin-top:10px;">
-                            <div class="form-group" style="flex:1"><label class="form-label">文件层级</label>
+                        <section class="dept-process-settings"><div class="form-group"><label class="form-label" for="inpName">流程名称</label><input type="text" id="inpName" class="form-input" value="${escapeHTML(def.l2)}"></div>
+                        <div class="structure-form-pair">
+                            <div class="form-group"><label class="form-label" for="inpLevel">文件层级</label>
                                 <select id="inpLevel" class="form-select">
                                     <option value="L1" ${def.level==='L1'?'selected':''}>L1 (架构手册)</option>
                                     <option value="L2" ${def.level==='L2'?'selected':''}>L2 (程序文件)</option>
@@ -7364,7 +6459,7 @@
                                     <option value="L4" ${def.level==='L4'?'selected':''}>L4 (表单/记录)</option>
                                 </select>
                             </div>
-                            <div class="form-group" style="flex:1"><label class="form-label">当前状态</label>
+                            <div class="form-group"><label class="form-label" for="inpStatus">当前状态</label>
                                 <select id="inpStatus" class="form-select">
                                     <option value="未开始" ${def.status==='未开始'?'selected':''}>未开始</option>
                                     <option value="梳理中" ${def.status==='梳理中'?'selected':''}>梳理中</option>
@@ -7373,93 +6468,107 @@
                                 </select>
                             </div>
                         </div>
-                        <div style="margin-top:20px; padding-top:15px; border-top:1px dashed #e2e8f0;"><div style="font-size:11px; color:#64748b; font-weight:700; margin-bottom:10px;">📅 里程碑日历 (留空则不显示在日历上)</div><div style="display:flex; gap:15px; margin-bottom:10px;"><div class="form-group" style="flex:1"><label class="form-label">流程识别</label><input type="date" id="inpDateId" class="form-input" value="${escapeHTML(dates.dateId)}"></div><div class="form-group" style="flex:1"><label class="form-label">SIPOC梳理</label><input type="date" id="inpDateSipoc" class="form-input" value="${escapeHTML(dates.dateSipoc)}"></div></div><div style="display:flex; gap:15px; margin-bottom:10px;"><div class="form-group" style="flex:1"><label class="form-label">文件编制/定稿</label><input type="date" id="inpDateDoc" class="form-input" value="${escapeHTML(dates.dateDoc)}"></div><div class="form-group" style="flex:1"><label class="form-label">签发上传发布</label><input type="date" id="inpDateFinal" class="form-input" value="${escapeHTML(dates.dateFinal)}"></div></div><div class="form-group"><label class="form-label">整体进度 (0-100%)</label><input type="number" id="inpProg" class="form-input" min="0" max="100" value="${def.progress}"></div></div>
+                        <div class="dept-edit-progress"><label class="form-label" for="inpProg">整体进度</label><div><progress aria-label="整体进度" max="100" value="${escapeHTML(def.progress)}"></progress><input type="number" id="inpProg" class="form-input" min="0" max="100" value="${escapeHTML(def.progress)}" oninput="this.previousElementSibling.value=this.value"><span>%</span></div></div></section>
+                        <section class="structure-milestones"><h4>里程碑日期 <small>同步至日历</small></h4>${dateRows}</section>
                     `;
                 }
                 else if (mode === 'todo') {
-                    modal.classList.add('guide-modal'); const p = this.findProcess(data.pId);
-                    title.innerHTML = `📌 遗留待办事项 - <span style="color:var(--primary);">${escapeHTML(p.l2)}</span>`; body.style.display = 'flex';
+                    modal.classList.add('guide-modal'); const p = this.findProcess(data.pId,data.moduleId);
+                    title.textContent = `流程待办 · ${p.l2}`;
                     html = `
-                        <div style="background:#f8fafc; padding:15px; border-radius:8px; margin-bottom:15px; border:1px solid #e2e8f0; display:flex; gap:10px; align-items:flex-end;"><div class="form-group" style="flex:1.5;"><label class="form-label">问题描述 / 遗留项 <span style="color:var(--danger)">*</span></label><input type="text" id="newTodoDesc" class="form-input" placeholder="输入发现的断点或问题..." onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group" style="flex:1;"><label class="form-label">责任人</label><input type="text" id="newTodoOwner" class="form-input" placeholder="如: 张三" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group" style="flex:1;"><label class="form-label">预计完成时间</label><input type="date" id="newTodoDate" class="form-input" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group" style="flex:1;"><label class="form-label">当前进度</label><input type="text" id="newTodoProgress" class="form-input" placeholder="如: 处理中/50%" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><button class="btn btn-primary" onclick="app.addTodo('${p.id}')" style="height:38px; padding: 0 20px; white-space:nowrap;">+ 添 加</button></div>
-                        <div id="todoListContainer" style="max-height: 400px; overflow-y: auto; border:1px solid #e2e8f0; border-radius:8px;">${this.generateTodoHtml(p)}</div>
+                        <section class="structure-todo-entry"><div class="form-group"><label class="form-label" for="newTodoDesc">待办事项（必填）</label><input type="text" id="newTodoDesc" class="form-input" placeholder="填写待处理的问题" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group"><label class="form-label" for="newTodoOwner">责任人</label><input type="text" id="newTodoOwner" class="form-input" placeholder="填写姓名" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group"><label class="form-label" for="newTodoDate">预计完成时间</label><input type="date" id="newTodoDate" class="form-input" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><div class="form-group"><label class="form-label" for="newTodoProgress">当前进度</label><input type="text" id="newTodoProgress" class="form-input" placeholder="如 50%" onkeydown="if(event.key==='Enter') app.addTodo('${p.id}')"></div><button class="btn btn-primary" onclick="app.addTodo('${p.id}')">添加待办</button></section>
+                        <h3 class="dept-form-title">待办清单</h3><div id="todoListContainer">${this.generateTodoHtml(p)}</div>
                     `;
-                    document.getElementById('modalFooter').innerHTML = `<button class="btn btn-primary" onclick="document.getElementById('appModal').close()">关闭面板</button>`;
+                    document.getElementById('modalFooter').innerHTML = `<button class="btn btn-primary" onclick="document.getElementById('appModal').close()">关闭</button>`;
                 } 
-                else if (mode === 'executionAudit') {
-                    modal.classList.add('audit-modal');
-                    const { m, p } = this.findModuleProcess(data.moduleId, data.pId);
-                    if (!m || !p) {
-                        title.innerText = '文件稽核 / 稽核 Checklist';
-                        html = `<div class="audit-empty">未找到当前业务节点，请刷新后重试。</div>`;
-                        document.getElementById('modalFooter').innerHTML = `<button class="btn btn-primary" onclick="document.getElementById('appModal').close()">关闭</button>`;
-                    } else {
-                        title.innerHTML = `<span>文件稽核 / 稽核 Checklist（文件条款执行稽核）</span>`;
-                        html = this.renderExecutionAuditHtml(m, p);
-                        document.getElementById('modalFooter').innerHTML = `
-                            <button class="btn btn-outline" onclick="document.getElementById('appModal').close()">关闭</button>
-                            <button class="btn btn-outline" onclick="app.saveExecutionAudit('${escapeJSStr(m.id)}', '${escapeJSStr(p.id)}')">暂存</button>
-                            <button class="btn btn-primary" onclick="app.saveExecutionAudit('${escapeJSStr(m.id)}', '${escapeJSStr(p.id)}')">保存稽核记录</button>
-                        `;
-                        setTimeout(() => {
-                            document.querySelectorAll('#executionAuditRows textarea.ax-cell').forEach(t => app.autoGrowAuditCell(t));
-                        }, 0);
-                    }
-                }
                 else if (mode === 'sipoc') {
                     modal.classList.add('wide-modal'); const m = this.data.arch.find(a => String(a.id) === String(data.moduleId)); const p = m.subs.find(s => String(s.id) === String(data.pId));
-                    let steps = p.sipoc && Array.isArray(p.sipoc.steps) ? p.sipoc.steps : [];
-                    if (steps.length === 0) steps.push({ s:'', i:'', i_req:'', p:'', action:'', control:'', role:'', evidence:'', o:'', o_req:'', c:'' });
+                    const savedSteps = p.sipoc?.steps;
+                    sipocRows = Array.isArray(savedSteps) && savedSteps.length ? savedSteps : [{}];
                     
                     const safeMeta = p.sipoc && p.sipoc.meta ? p.sipoc.meta : {};
 
-                    title.innerHTML = `<span>SIPOC 定义 - ${escapeHTML(p.l2)}</span>`; body.style.display = 'flex';
+                    title.textContent = `SIPOC · ${p.l2}`; body.style.display = 'flex';
                     html = `
                         <div class="sipoc-modal-layout">
-                            <div class="proc-name-section">
-                                <div>
-                                    <div class="proc-name-title">过程名称 (PROCESS NAME)</div>
-                                    <div class="proc-name-val">${escapeHTML(p.l2)}</div>
-                                </div>
-                                <button class="btn btn-small btn-guide" onclick="openGuide()">📖 查看 SIPOC 填写规范 (红黑榜)</button>
-                            </div>
-                            
+                            <h4>过程定义</h4>
                             <div class="meta-bar">
-                                <div class="meta-item"><span class="meta-label">过程所有者(Owner)</span><input type="text" class="meta-input" id="metaOwner" value="${escapeHTML(safeMeta.owner || '')}" placeholder="填岗位"></div>
-                                <div class="meta-item"><span class="meta-label">起点(START)</span><input type="text" class="meta-input" id="metaStart" value="${escapeHTML(safeMeta.start || '')}" placeholder="何时触发？"></div>
-                                <div class="meta-item"><span class="meta-label">终点(END)</span><input type="text" class="meta-input" id="metaEnd" value="${escapeHTML(safeMeta.end || '')}" placeholder="何时结束？"></div>
-                                <div class="meta-item"><span class="meta-label">关键KPI</span><input type="text" class="meta-input" id="metaKpi" value="${escapeHTML(safeMeta.kpi || '')}" placeholder="如：及时率>98%"></div>
-                                <div class="meta-item"><span class="meta-label">适用ISO</span><input type="text" class="meta-input" id="metaIso" value="${escapeHTML(safeMeta.iso || '')}"></div>
+                                ${sipocMetaFields.map(({key,label,input,hint}) => `<label class="meta-item"><span class="meta-label">${label}</span><input type="text" class="meta-input" id="${input}" value="${escapeHTML(safeMeta[key] ?? '')}" placeholder="${hint}"></label>`).join('')}
                             </div>
                             
+                            <div class="structure-section-tools"><h4>步骤</h4>${this.contextActions('SIPOC 工具', `
+                                <button type="button" onclick="app.addSipocRow()">新增步骤</button>
+                                <button type="button" onclick="openGuide()">填写规范</button>`, 'structure-modal-tools')}</div>
                             <div class="sipoc-table-wrapper">
                                 <table class="sipoc-table" id="sipocTable">
                                     <thead>
                                         <tr>
-                                            <th class="th-s">供方 (S)<span class="th-help-icon" title="谁提供输入物？通常是上游岗位或部门。">?<div class="th-tooltip">谁提供输入物？通常是上游岗位或部门。</div></span></th>
-                                            <th class="th-i">输入 (I)<span class="th-help-icon" title="必须是带状态的实体名词，如‘已签字订单’。">?<div class="th-tooltip">必须是带状态的实体名词。如“已签字订单”。</div></span></th>
-                                            <th class="th-i">输入要求<span class="th-help-icon" title="对输入物的质量要求，不达标则无法开展下一步。">?<div class="th-tooltip">对输入物的质量要求，不达标则无法开展下一步。</div></span></th>
-                                            <th class="th-p">步骤 (P)<span class="th-help-icon" title="核心动作！必须是‘动宾结构’。如：核对单据。">?<div class="th-tooltip">核心动作！必须是“动宾结构”。如：核对单据。</div></span></th>
-                                            <th class="th-p">动作描述</th>
-                                            <th class="th-other">控制依据<span class="th-help-icon" title="如何保证做对？必须是客观事物：如SOP标准、防呆治具。">?<div class="th-tooltip">如何保证做对？必须是客观事物：如SOP标准、防呆治具。</div></span></th>
-                                            <th class="th-other">责任人</th>
-                                            <th class="th-other">记录/证据<span class="th-help-icon" title="做完留下的痕迹。如：检验报告、系统审批日志。">?<div class="th-tooltip">做完留下的痕迹。如：检验报告、系统审批日志。</div></span></th>
-                                            <th class="th-o">输出 (O)<span class="th-help-icon" title="这一步产出了什么实体结果？将作为下游的输入。">?<div class="th-tooltip">这一步产出了什么实体结果？将作为下游的输入。</div></span></th>
-                                            <th class="th-o">输出要求</th>
-                                            <th class="th-c">客户 (C)<span class="th-help-icon" title="谁接收你的输出物？下游岗位/部门。">?<div class="th-tooltip">谁接收你的输出物？下游岗位/部门。</div></span></th>
+                                            <th>供方 (S)<span class="th-help-icon" title="谁提供输入物？通常是上游岗位或部门。">?<div class="th-tooltip">谁提供输入物？通常是上游岗位或部门。</div></span></th>
+                                            <th>输入 (I)<span class="th-help-icon" title="必须是带状态的实体名词，如‘已签字订单’。">?<div class="th-tooltip">必须是带状态的实体名词。如“已签字订单”。</div></span></th>
+                                            <th>输入要求<span class="th-help-icon" title="对输入物的质量要求，不达标则无法开展下一步。">?<div class="th-tooltip">对输入物的质量要求，不达标则无法开展下一步。</div></span></th>
+                                            <th>步骤 (P)<span class="th-help-icon" title="核心动作！必须是‘动宾结构’。如：核对单据。">?<div class="th-tooltip">核心动作！必须是“动宾结构”。如：核对单据。</div></span></th>
+                                            <th>动作描述</th>
+                                            <th>控制依据<span class="th-help-icon" title="如何保证做对？必须是客观事物：如SOP标准、防呆治具。">?<div class="th-tooltip">如何保证做对？必须是客观事物：如SOP标准、防呆治具。</div></span></th>
+                                            <th>责任人</th>
+                                            <th>记录/证据<span class="th-help-icon" title="做完留下的痕迹。如：检验报告、系统审批日志。">?<div class="th-tooltip">做完留下的痕迹。如：检验报告、系统审批日志。</div></span></th>
+                                            <th>输出 (O)<span class="th-help-icon" title="这一步产出了什么实体结果？将作为下游的输入。">?<div class="th-tooltip">这一步产出了什么实体结果？将作为下游的输入。</div></span></th>
+                                            <th>输出要求</th>
+                                            <th>客户 (C)<span class="th-help-icon" title="谁接收你的输出物？下游岗位/部门。">?<div class="th-tooltip">谁接收你的输出物？下游岗位/部门。</div></span></th>
                                             <th>操作</th>
                                         </tr>
                                     </thead>
                                     <tbody id="sipocTbody"></tbody>
                                 </table>
                             </div>
-                            <div class="undo-container"><button class="btn btn-outline btn-small" onclick="app.addSipocRow()">+ 增加步骤</button></div>
+
                         </div>
                     `;
-                    setTimeout(() => { const tbody = document.getElementById('sipocTbody'); if(tbody) steps.forEach(step => tbody.appendChild(this.createSipocRow(step))); }, 0);
+
+                }
+                else if (mode === 'planFilters') {
+                    const scope = this.getPlanListFilters();
+                    const count = Object.values(scope).filter(Boolean).length;
+                    title.textContent = '筛选计划';
+                    modal.style.height = 'fit-content';
+                    html = `<form class="wp-filter-sheet" id="planFilterSheet" onsubmit="return false" onchange="app.updatePlanFilterPreview(this)">
+                        <div class="wp-sheet-fields">${this.renderPlanFilterFields(scope)}</div>
+                        <div class="wp-sheet-summary"><button class="wp-link" type="button" onclick="for(const field of this.form.elements) if(field.name) field.value=''; app.updatePlanFilterPreview(this.form)">清除全部</button>
+                            <output aria-live="polite">${count} 项条件 · ${this.getFilteredPlans().length} 条计划</output></div>
+                    </form>`;
+                    document.getElementById('modalFooter').innerHTML = `
+                        <button type="button" class="btn btn-outline" onclick="document.getElementById('appModal').close()">取消</button>
+                        <button type="button" class="btn btn-primary" onclick="app.applyPlanListFilters(document.getElementById('planFilterSheet')); document.getElementById('appModal').close()">应用</button>`;
+                    modal.addEventListener('close', () => {
+                        if (modal.open) return;
+                        document.querySelector('.wp-filter-trigger')?.focus({ preventScroll: true });
+                    }, { once: true });
+                }
+                else if (mode === 'planDetail') {
+                    const plan = (this.data.plans || []).find(item => String(item.id) === String(data));
+                    if (!plan) return;
+                    title.textContent = '计划详情';
+                    html = this.renderPlanDetails(plan);
+                    document.getElementById('modalFooter').innerHTML = `
+                        <button class="btn btn-outline" onclick="document.getElementById('appModal').close()">返回${this.currentViewType === 'planDashboard' ? '看板' : '清单'}</button>`;
                 }
                 else if (mode === 'addPlan' || mode === 'editPlan') {
+                    const fromDetail = !!body.querySelector('.wp-detail') && modal.open;
+                    const fromInspector = mode === 'editPlan' && this.currentViewType === 'plan' && this._selectedPlanId === String(data) && !modal.open;
+                    if (fromInspector) {
+                        const back = document.querySelector('#modalFooter .btn-outline');
+                        back.textContent = '返回详情';
+                        back.onclick = () => modal.close();
+                        modal.addEventListener('close', () => {
+                            const target = document.querySelector('#wpPlanInspector .wp-list-tools summary');
+                            if (target?.offsetWidth) target.focus({preventScroll:true});
+                        }, {once:true});
+                    }
+                    if (fromDetail) {
+                        document.querySelector('#modalFooter .btn-outline').onclick = () => this.openModal('planDetail', data);
+                        document.querySelector('#modalFooter .btn-outline').textContent = '返回详情';
+                    }
                     title.innerText = mode === 'addPlan' ? "新增月度梳理计划" : "编辑月度计划"; 
-                    let p = { month: this.currentPlanMonth, dept: this.data.depts[0] || '', fileName: '', content: '', currentStatus: '未开始' };
+                    let p = { month: this.currentPlanMonth || formatLocalDate(new Date()).slice(0, 7), dept: this.currentPlanDept || this.data.depts[0] || '', fileName: '', content: '', currentStatus: '未开始' };
                     if (mode === 'editPlan') {
                         const existingPlan = this.data.plans.find(x => String(x.id) === String(data));
                         if (existingPlan) p = { ...existingPlan };
@@ -7468,36 +6577,37 @@
                     const textValue = (keys, fallback = '') => escapeHTML(this.planValue(p, keys, fallback));
                     const planStatus = this.getPlanStatus(p);
                     html = `
-                        <div class="plan-form-section">
+                        <section class="plan-form-section">
+                            <h3 class="plan-form-title">基本信息</h3>
                             <div class="plan-form-grid">
-                                <div class="form-group"><label class="form-label">计划月份</label><input type="month" id="inpPlanMonth" class="form-input" value="${textValue(['month','planMonth'])}"></div>
-                                <div class="form-group"><label class="form-label">责任部门</label>
-                            <select id="inpPlanDept" class="form-select">
+                                <div class="form-group"><label for="inpPlanMonth" class="form-label">计划月份</label><input type="month" id="inpPlanMonth" required class="form-input" value="${textValue(['month','planMonth'])}"></div>
+                                <div class="form-group"><label for="inpPlanDept" class="form-label">责任部门</label>
+                            <select id="inpPlanDept" required class="form-select">
                                 ${this.data.depts.map(d => `<option value="${escapeHTML(d)}" ${p.dept === d ? 'selected' : ''}>${escapeHTML(d)}</option>`).join('')}
                             </select>
                                 </div>
-                                <div class="form-group"><label class="form-label">文件名称</label><input type="text" id="inpPlanFileName" class="form-input" value="${textValue(['fileName','content'])}" placeholder="如：供应商管理程序"></div>
-                                <div class="form-group"><label class="form-label">文件类型</label><input type="text" id="inpPlanFileType" class="form-input" value="${textValue(['fileType'])}" placeholder="程序文件 / 指导书 / 表单"></div>
-                                <div class="form-group"><label class="form-label">新建/修订</label>
+                                <div class="form-group"><label for="inpPlanFileName" class="form-label">文件名称</label><input type="text" id="inpPlanFileName" required pattern=".*\\S.*" class="form-input" value="${textValue(['fileName','content'])}" placeholder="如：供应商管理程序"></div>
+                                <div class="form-group"><label for="inpPlanFileType" class="form-label">文件类型</label><input type="text" id="inpPlanFileType" class="form-input" value="${textValue(['fileType'])}" placeholder="程序文件 / 指导书 / 表单"></div>
+                                <div class="form-group"><label for="inpPlanChangeType" class="form-label">新建/修订</label>
                                     <select id="inpPlanChangeType" class="form-select">
                                         <option value="">未选择</option>
                                         <option value="新建" ${selected('新建', p.changeType)}>新建</option>
                                         <option value="修订" ${selected('修订', p.changeType)}>修订</option>
                                     </select>
                                 </div>
-                                <div class="form-group"><label class="form-label">责任人</label><input type="text" id="inpPlanOwner" class="form-input" value="${textValue(['owner','responsible'])}" placeholder="责任人"></div>
-                                <div class="form-group"><label class="form-label">优先级</label>
+                                <div class="form-group"><label for="inpPlanOwner" class="form-label">责任人</label><input type="text" id="inpPlanOwner" class="form-input" value="${textValue(['owner','responsible'])}" placeholder="责任人"></div>
+                                <div class="form-group"><label for="inpPlanPriority" class="form-label">优先级</label>
                                     <select id="inpPlanPriority" class="form-select">
                                         <option value="">未设置</option>
-                                        ${['高','中','低'].map(v => `<option value="${v}" ${selected(v, p.priority)}>${v}</option>`).join('')}
+                                        ${[...new Set(['高','中','低',p.priority].filter(Boolean))].map(v => `<option value="${v}" ${selected(v, p.priority)}>${v}</option>`).join('')}
                                     </select>
                                 </div>
                             </div>
-                            <div class="form-group" style="margin-top:12px;"><label class="form-label">梳理原因</label><textarea id="inpPlanReason" class="form-input" rows="2">${textValue(['reason'])}</textarea></div>
-                            <div class="form-group" style="margin-top:12px;"><label class="form-label">现状 / 问题</label><textarea id="inpPlanCurrentSituation" class="form-input" rows="2">${textValue(['currentSituation','situation'])}</textarea></div>
-                        </div>
-                        <div class="plan-form-section">
-                            <div class="plan-form-title">节点计划</div>
+                            <div class="form-group"><label for="inpPlanReason" class="form-label">梳理原因</label><textarea id="inpPlanReason" class="form-input" rows="2">${textValue(['reason'])}</textarea></div>
+                            <div class="form-group"><label for="inpPlanCurrentSituation" class="form-label">现状 / 问题</label><textarea id="inpPlanCurrentSituation" class="form-input" rows="2">${textValue(['currentSituation','situation'])}</textarea></div>
+                        </section>
+                        <section class="plan-form-section">
+                            <h3 class="plan-form-title">节点日期</h3>
                             <div class="plan-node-grid">
                                 <label>初稿计划<input type="date" id="inpPlanDraftDue" class="form-input" value="${textValue(['draftDue','dateSipoc'])}"></label>
                                 <label>初稿实际<input type="date" id="inpPlanDraftActual" class="form-input" value="${textValue(['draftActual','actSipoc'])}"></label>
@@ -7510,25 +6620,30 @@
                                 <label>可稽核计划<input type="date" id="inpPlanAuditDue" class="form-input" value="${textValue(['auditDue','auditDueDate','auditPlanDate'])}"></label>
                                 <label>可稽核实际<input type="date" id="inpPlanAuditActual" class="form-input" value="${textValue(['auditActual','auditableDoneAt','auditReadyDate'])}"></label>
                             </div>
-                        </div>
-                        <div class="plan-form-section">
+                        </section>
+                        <section class="plan-form-section">
+                            <h3 class="plan-form-title">协助与进展</h3>
                             <div class="plan-form-grid">
-                                <div class="form-group"><label class="form-label">是否需体系协助</label><input type="text" id="inpPlanNeedHelp" class="form-input" value="${textValue(['needHelp'])}" placeholder="是 / 否"></div>
-                                <div class="form-group"><label class="form-label">协助方式</label><input type="text" id="inpPlanHelpMethod" class="form-input" value="${textValue(['helpMethod'])}"></div>
-                                <div class="form-group"><label class="form-label">配套记录/表单状态</label><input type="text" id="inpPlanRecordStatus" class="form-input" value="${textValue(['recordStatus'])}"></div>
-                                <div class="form-group"><label class="form-label">关联流程/系统</label><input type="text" id="inpPlanRelated" class="form-input" value="${textValue(['relatedProcess'])}"></div>
-                                <div class="form-group"><label class="form-label">当前状态</label>
+                                <div class="form-group"><label for="inpPlanNeedHelp" class="form-label">是否需体系协助</label><input type="text" id="inpPlanNeedHelp" class="form-input" value="${textValue(['needHelp'])}" placeholder="是 / 否"></div>
+                                <div class="form-group"><label for="inpPlanHelpMethod" class="form-label">协助方式</label><input type="text" id="inpPlanHelpMethod" class="form-input" value="${textValue(['helpMethod'])}"></div>
+                                <div class="form-group"><label for="inpPlanRecordStatus" class="form-label">配套记录/表单状态</label><input type="text" id="inpPlanRecordStatus" class="form-input" value="${textValue(['recordStatus'])}"></div>
+                                <div class="form-group"><label for="inpPlanRelated" class="form-label">关联流程/系统</label><input type="text" id="inpPlanRelated" class="form-input" value="${textValue(['relatedProcess'])}"></div>
+                                <div class="form-group"><label for="inpPlanStatus" class="form-label">当前状态</label>
                                     <select id="inpPlanStatus" class="form-select">
-                                        ${['未开始','进行中','已延误','已完成','已取消'].map(v => `<option value="${v}" ${selected(v, planStatus)}>${v}</option>`).join('')}
+                                        ${[...new Set(['未开始','进行中','已延误','已完成','已取消',planStatus])].map(v => `<option value="${v}" ${selected(v, planStatus)}>${v}</option>`).join('')}
                                     </select>
                                 </div>
                             </div>
-                            <div class="form-group" style="margin-top:12px;"><label class="form-label">Remark</label><textarea id="inpPlanRemark" class="form-input" rows="2">${textValue(['remark','Remark'])}</textarea></div>
-                        </div>
+                            <div class="form-group"><label for="inpPlanRemark" class="form-label">备注</label><textarea id="inpPlanRemark" class="form-input" rows="2">${textValue(['remark','Remark'])}</textarea></div>
+                        </section>
                     `;
                 }
 
-                body.innerHTML = html; 
+                body.innerHTML = html;
+                if (sipocRows) {
+                    const tbody = body.querySelector('#sipocTbody');
+                    for (const row of sipocRows) tbody.appendChild(this.createSipocRow(row));
+                }
                 modal.showModal();
             } catch (err) {
                 console.error(err);
@@ -7537,32 +6652,29 @@
         },
 
         generateTodoHtml(p) {
-            if (!p.todos || p.todos.length === 0) return `<div style="text-align:center; color:#94a3b8; padding:40px; font-size:13px;">暂无待办事项，请在上方录入。</div>`;
-            let tbody = p.todos.map(t => {
-                const isDone = t.done;
-                const txtColor = isDone ? '#94a3b8' : '#0f172a';
-                const textDeco = isDone ? 'line-through' : 'none';
-                
-                return `
-                <tr style="background:${isDone?'#f8fafc':'#fff'}; transition:0.2s;">
-                    <td style="text-align:center; vertical-align:middle; width:40px;"><input type="checkbox" ${isDone ? 'checked' : ''} onchange="app.toggleTodo('${p.id}', '${t.id}', this.checked)" style="width:16px; height:16px; cursor:pointer; accent-color:var(--success);"></td>
-                    <td style="width: 35%;"><input type="text" value="${escapeHTML(t.desc)}" class="inline-edit-input" style="text-decoration:${textDeco}; color:${txtColor}; font-weight:500;" placeholder="问题描述" onchange="app.updateTodoField('${p.id}', '${t.id}', 'desc', this.value)" ${isDone?'disabled':''}></td>
-                    <td style="width: 15%;"><input type="text" value="${escapeHTML(t.owner || '')}" class="inline-edit-input" style="text-decoration:${textDeco}; color:${txtColor};" placeholder="责任人" onchange="app.updateTodoField('${p.id}', '${t.id}', 'owner', this.value)" ${isDone?'disabled':''}></td>
-                    <td style="width: 18%;"><input type="date" value="${escapeHTML(t.dueDate || '')}" class="inline-edit-input" style="text-decoration:${textDeco}; color:${txtColor}; cursor:text;" onchange="app.updateTodoField('${p.id}', '${t.id}', 'dueDate', this.value)" ${isDone?'disabled':''}></td>
-                    <td style="width: 18%;"><input type="text" value="${escapeHTML(t.progress || '')}" class="inline-edit-input" style="color:${txtColor};" placeholder="填写进度..." onchange="app.updateTodoField('${p.id}', '${t.id}', 'progress', this.value)" ${isDone?'disabled':''}></td>
-                    <td style="text-align:center; vertical-align:middle; width:50px;"><button onclick="app.deleteTodo('${p.id}', '${t.id}')" title="删除此待办" style="background:none; border:none; color:#cbd5e1; cursor:pointer; font-size:18px; line-height:1; transition:0.2s;" onmouseover="this.style.color='#ef4444'" onmouseout="this.style.color='#cbd5e1'">🗑️</button></td>
-                </tr>
-                `;
+            if (!p.todos?.length) return '<div class="structure-empty">暂无待办事项</div>';
+            const fields = [
+                {key:'desc',label:'待办事项描述'}, {key:'owner',label:'责任人'},
+                {key:'dueDate',label:'预计完成日期',type:'date'}, {key:'progress',label:'当前进度'}
+            ];
+            const pid = escapeHTML(p.id);
+            const rows = p.todos.map(t => {
+                const id = escapeHTML(t.id);
+                return `<tr class="${t.done ? 'is-done' : ''}">
+                    <td data-label="已完成"><label><input aria-label="已完成" type="checkbox" ${t.done ? 'checked' : ''} data-pid="${pid}" data-id="${id}" onchange="app.toggleTodo(this.dataset.pid,this.dataset.id,this.checked)"></label></td>
+                    ${fields.map(f => `<td data-label="${f.label}"><input type="${f.type || 'text'}" value="${escapeHTML(t[f.key] || '')}" aria-label="${f.label}" placeholder="${f.label}" data-pid="${pid}" data-id="${id}" data-field="${f.key}" onchange="app.updateTodoField(this.dataset.pid,this.dataset.id,this.dataset.field,this.value)" ${t.done ? 'disabled' : ''}></td>`).join('')}
+                    <td><button type="button" class="structure-text-action" aria-label="删除待办" title="删除待办" data-pid="${pid}" data-id="${id}" onclick="app.deleteTodo(this.dataset.pid,this.dataset.id)"><svg class="board-icon" aria-hidden="true"><use href="#bi-trash"/></svg></button></td>
+                </tr>`;
             }).join('');
-            return `<table class="plan-table" style="margin:0; border:none; border-radius:0; table-layout:fixed;"><thead style="position:sticky; top:0; z-index:1; box-shadow:0 1px 2px rgba(0,0,0,0.05);"><tr><th style="text-align:center; width:40px;">状态</th><th style="width:35%;">待办事项描述</th><th style="width:15%;">责任人</th><th style="width:18%;">预计完成日期</th><th style="width:18%;">当前处理进度</th><th style="text-align:center; width:50px;">操作</th></tr></thead><tbody>${tbody}</tbody></table>`;
+            return `<table class="structure-todo-table"><thead><tr><th>完成</th>${fields.map(f => `<th>${f.label}</th>`).join('')}<th>操作</th></tr></thead><tbody>${rows}</tbody></table>`;
         },
-        
+
         async addTodo(pId) {
             try {
                 const descInp = document.getElementById('newTodoDesc'); const ownerInp = document.getElementById('newTodoOwner'); const dateInp = document.getElementById('newTodoDate'); const progInp = document.getElementById('newTodoProgress');
                 const desc = descInp.value.trim(); const owner = ownerInp.value.trim(); const dueDate = dateInp.value; const progress = progInp.value.trim();
                 if (!desc) return showToast("请输入待办问题描述", "error");
-                const p = this.findProcess(pId); if (!p) return; if (!Array.isArray(p.todos)) p.todos = [];
+                const p = this.findProcess(pId,this.currentModalData?.moduleId); if (!p) return; if (!Array.isArray(p.todos)) p.todos = [];
                 p.todos.push({ id: Date.now(), desc, owner, dueDate, progress, done: false }); 
                 await this.save();
                 descInp.value = ''; ownerInp.value = ''; dateInp.value = ''; progInp.value = '';
@@ -7571,7 +6683,7 @@
         },
         async updateTodoField(pId, todoId, field, val) {
             try {
-                const p = this.findProcess(pId); 
+                const p = this.findProcess(pId,this.currentModalData?.moduleId); 
                 if (!p || !Array.isArray(p.todos)) return; 
                 const t = p.todos.find(x => String(x.id) === String(todoId)); 
                 if (t) { t[field] = val.trim(); await this.save(); showToast("已自动保存修改"); this.reRenderCurrentView(); } 
@@ -7579,16 +6691,16 @@
         },
         async toggleTodo(pId, todoId, isDone) { 
             try {
-                const p = this.findProcess(pId); 
+                const p = this.findProcess(pId,this.currentModalData?.moduleId); 
                 if (!p || !Array.isArray(p.todos)) return; 
                 const t = p.todos.find(x => String(x.id) === String(todoId)); 
                 if (t) { t.done = isDone; await this.save(); document.getElementById('todoListContainer').innerHTML = this.generateTodoHtml(p); this.reRenderCurrentView(); } 
             } catch(e) { console.error(e); }
         },
         deleteTodo(pId, todoId) { 
-            customConfirm("确定要删除这条遗留待办事项吗？此操作不可恢复。", async () => {
+            customConfirm("删除待办", "确定要删除这条遗留待办事项吗？此操作不可恢复。", async () => {
                 try {
-                    const p = this.findProcess(pId); if (!p || !Array.isArray(p.todos)) return; 
+                    const p = this.findProcess(pId,this.currentModalData?.moduleId); if (!p || !Array.isArray(p.todos)) return; 
                     p.todos = p.todos.filter(x => String(x.id) !== String(todoId)); 
                     await this.save(); document.getElementById('todoListContainer').innerHTML = this.generateTodoHtml(p); this.reRenderCurrentView(); showToast("待办已删除");
                 } catch(e) { console.error(e); }
@@ -7597,24 +6709,24 @@
 
         createSipocRow(data = {}) {
             const tr = document.createElement('tr'); tr.className = 'sipoc-row';
-            tr.innerHTML = `
-                <td><textarea name="s" placeholder="【角色】如: 仓管">${escapeHTML(data.s || '')}</textarea></td>
-                <td><textarea name="i" placeholder="【名词】如: 待检物料">${escapeHTML(data.i || '')}</textarea></td>
-                <td><textarea name="i_req" placeholder="满足什么条件">${escapeHTML(data.i_req || '')}</textarea></td>
-                <td><textarea name="p" placeholder="【动宾】如: 检验物料">${escapeHTML(data.p || '')}</textarea></td>
-                <td><textarea name="action" placeholder="具体怎么做">${escapeHTML(data.action || '')}</textarea></td>
-                <td><textarea name="control" placeholder="【依据】如: SOP">${escapeHTML(data.control || '')}</textarea></td>
-                <td><textarea name="role" placeholder="【岗位】">${escapeHTML(data.role || '')}</textarea></td>
-                <td><textarea name="evidence" placeholder="【留痕】如: 检验单">${escapeHTML(data.evidence || '')}</textarea></td>
-                <td><textarea name="o" placeholder="【名词】如: 合格品">${escapeHTML(data.o || '')}</textarea></td>
-                <td><textarea name="o_req" placeholder="合格标准">${escapeHTML(data.o_req || '')}</textarea></td>
-                <td><textarea name="c" placeholder="【下游角色】">${escapeHTML(data.c || '')}</textarea></td>
-                <td><div class="cell-delete-btn" onclick="app.deleteSipocRow(this)">×</div></td>
+            tr.innerHTML = `${sipocStepFields.map(({key,label,hint}) =>
+                `<td data-label="${label}"><textarea aria-label="${label}" name="${key}" placeholder="${hint}">${escapeHTML(data?.[key] ?? '')}</textarea></td>`).join('')}
+                <td><button type="button" class="structure-text-action" aria-label="删除本步骤" title="删除本步骤" onclick="app.deleteSipocRow(this)"><svg class="board-icon" aria-hidden="true"><use href="#bi-trash"/></svg></button></td>
             `;
             return tr;
         },
-        addSipocRow() { document.getElementById('sipocTbody').appendChild(this.createSipocRow()); const w = document.querySelector('.sipoc-table-wrapper'); w.scrollTop = w.scrollHeight; },
-        deleteSipocRow(btn) { btn.closest('tr').remove(); },
+        addSipocRow() {
+            const row = this.createSipocRow();
+            document.getElementById('sipocTbody').append(row);
+            row.querySelector('textarea').focus();
+        },
+        deleteSipocRow(btn) {
+            const row = btn.closest('tr');
+            const next = (row.nextElementSibling || row.previousElementSibling)?.querySelector('.structure-text-action')
+                || document.querySelector('.sipoc-modal-layout .board-context-trigger');
+            row.remove();
+            next?.focus();
+        },
         
         async handleModalSubmit() {
             try {
@@ -7631,11 +6743,17 @@
                 } else if (mode === 'addProcess' || mode === 'editProcess') {
                     const name = document.getElementById('inpName').value.trim(); 
                     if(!name) { showToast("请输入流程名称", "error"); return; }
-                    const newData = { l2: name, level: document.getElementById('inpLevel').value, status: document.getElementById('inpStatus').value, dateId: document.getElementById('inpDateId').value, dateSipoc: document.getElementById('inpDateSipoc').value, dateDoc: document.getElementById('inpDateDoc').value, dateFinal: document.getElementById('inpDateFinal').value, progress: parseInt(document.getElementById('inpProg').value) || 0 };
+                    const newData = { l2: name, level: document.getElementById('inpLevel').value, status: document.getElementById('inpStatus').value, ...Object.fromEntries(processMilestones.map(({key,input}) => [key,document.getElementById(input).value])), progress: parseInt(document.getElementById('inpProg').value) || 0 };
                     const moduleIdx = this.data.arch.findIndex(a => String(a.id) === String(data.moduleId)); 
                     if (moduleIdx === -1) return;
                     if (mode === 'addProcess') { newData.id = Date.now(); newData.sipoc = {}; newData.todos = []; if (!Array.isArray(this.data.arch[moduleIdx].subs)) this.data.arch[moduleIdx].subs = []; this.data.arch[moduleIdx].subs.push(newData); } 
-                    else { const subIdx = this.data.arch[moduleIdx].subs.findIndex(s => String(s.id) === String(data.pId)); if (subIdx !== -1) this.data.arch[moduleIdx].subs[subIdx] = { ...this.data.arch[moduleIdx].subs[subIdx], ...newData }; }
+                    else {
+                        const existing = this.data.arch[moduleIdx].subs.find(s => String(s.id) === String(data.pId));
+                        if (existing) {
+                            if ('startTime' in existing) existing.startTime = newData.dateId;
+                            Object.assign(existing, newData);
+                        }
+                    }
                     await this.save(); this.renderDeptView(); showToast("保存成功");
                 } else if (mode === 'sipoc') {
                     const metaOwnerEl = document.getElementById('metaOwner'); 
@@ -7720,7 +6838,9 @@
                         if (idx !== -1) this.data.plans[idx] = { ...this.data.plans[idx], ...pData };
                         showToast("计划进度已更新");
                     }
-                    await this.save(); this.renderPlanView();
+                    await this.save();
+                    if (this.currentViewType === 'planDashboard') this.renderPlanDashboardPage();
+                    else this.renderPlanView();
                 }
             } catch(e) {
                 console.error("Submit Error:", e);
@@ -7730,19 +6850,11 @@
             }
         },
         
-        async deleteDept(idx) { 
-            const deptName = this.data.depts[idx];
-            customConfirm(`确定要删除部门 [${escapeHTML(deptName)}] 吗？`, async () => {
-                try {
-                    this.data.depts.splice(idx, 1); this.data.arch = this.data.arch.filter(m => m.dept !== deptName);
-                    await this.save(); if (this.currentDept === deptName) this.currentDept = this.data.depts[0] || null;
-                    this.renderNav(); if(this.currentDept) this.selectDept(this.currentDept); 
-                    else { document.getElementById('mainContent').innerHTML = '<div style="padding:40px;text-align:center;color:#94a3b8">暂无部门</div>'; document.getElementById('viewTitle').innerText = '未选择部门'; }
-                } catch(e) { console.error(e); }
-            });
+        deleteDept(idx) {
+            return this.removeOrgUnit(this.data.depts[idx]);
         },
-        deleteModule(mid) { customConfirm("确定要删除此业务模块吗？", async () => { try { this.data.arch = this.data.arch.filter(a => String(a.id) !== String(mid)); await this.save(); this.renderDeptView(); } catch(e){} }); },
-        deleteProcess(mid, pid) { customConfirm("确定要删除此流程文件吗？", async () => { try { const midx = this.data.arch.findIndex(a => String(a.id) === String(mid)); this.data.arch[midx].subs = this.data.arch[midx].subs.filter(s => String(s.id) !== String(pid)); await this.save(); this.renderDeptView(); } catch(e){} }); },
+        deleteModule(mid) { customConfirm("删除模块", `确定删除「${this.data.arch.find(m => String(m.id) === String(mid))?.l1 || '此业务模块'}」及其流程吗？`, async () => { try { this.data.arch = this.data.arch.filter(a => String(a.id) !== String(mid)); await this.save(); this.renderDeptView(); } catch(e){} }); },
+        deleteProcess(mid, pid) { customConfirm("删除流程", `确定删除「${this.findProcess(pid,mid)?.l2 || '此流程文件'}」吗？`, async () => { try { const midx = this.data.arch.findIndex(a => String(a.id) === String(mid)); this.data.arch[midx].subs = this.data.arch[midx].subs.filter(s => String(s.id) !== String(pid)); await this.save(); this.renderDeptView(); } catch(e){} }); },
         
         calcStats(deptData) { 
             const s = {

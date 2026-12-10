@@ -1,0 +1,127 @@
+.wb-shortcut-row {
+  --guide-gap: clamp(10px, 1.8vw, 30px);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--guide-gap);
+}
+
+#workbenchGuideOpen {
+  --shortcut: #607f9d;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 7px;
+  padding: 0 0 0 var(--guide-gap);
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--dcc-line-strong);
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--dcc-ink-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+#workbenchGuideOpen:is(:hover, :focus-visible) .wb-shortcut-box {
+  box-shadow: var(--dcc-shadow-hover);
+  transform: translateY(-2px);
+}
+#workbenchGuideLabel {
+  min-width: 0; max-width: min(100%, 7.5em); overflow: hidden; text-overflow: ellipsis;
+}
+
+#workbenchGuideDialog {
+  box-sizing: border-box;
+  width: min(900px, 94vw);
+  max-height: 90vh;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--dcc-line-strong);
+  border-radius: 17px;
+  background: #fff;
+  color: var(--dcc-ink);
+  font: inherit;
+  box-shadow: 0 18px 66px rgb(30 55 92 / 20%);
+}
+#workbenchGuideDialog::backdrop { background: rgb(26 42 60 / 34%); }
+#workbenchGuideDialog [hidden] { display: none; }
+
+.wb-guide-head, .wb-guide-bar, .wb-guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.wb-guide-head, .wb-guide-bar { padding: 12px 18px; }
+.wb-guide-head { justify-content: space-between; border-bottom: 1px solid var(--dcc-line); }
+.wb-guide-head h2 { margin: 0; color: var(--dcc-ink); font-size: 17px; }
+.wb-guide-heading, #workbenchGuideRenameForm { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.wb-guide-heading { flex: 1; }
+.wb-guide-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#workbenchGuideRenameForm { flex: 1; }
+#workbenchGuideTitleInput {
+  min-width: 0; flex: 1; max-width: 32em; padding: 6px 9px;
+  border: 1px solid var(--dcc-line-strong); border-radius: 8px; font: inherit;
+}
+#workbenchGuideDialog #workbenchGuideRename {
+  flex: none; width: 34px; padding: 0; color: var(--dcc-ink-2); background: transparent;
+}
+.wb-guide-bar { justify-content: space-between; flex-wrap: wrap; }
+.wb-guide-actions { flex: none; gap: 8px; }
+#workbenchGuideDialog button, #workbenchGuideDownload {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  color: var(--dcc-blue-text);
+  background: var(--dcc-sky-soft);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+#workbenchGuideDialog button:disabled { opacity: .6; cursor: wait; }
+#workbenchGuideDialog #workbenchGuideClose { width: 34px; padding: 0; color: var(--dcc-ink-2); background: transparent; }
+#workbenchGuideDialog :is(button, a):hover { color: var(--dcc-ink); background: var(--dcc-sky-soft); }
+#workbenchGuideName { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+#workbenchGuideMessage { margin: 0; padding: 0 18px 16px; font-size: 13px; color: var(--dcc-ink-2); }
+#workbenchGuideMessage[data-error="true"] { color: #a43237; }
+#workbenchGuidePreview:not(:empty) {
+  display: grid;
+  align-content: start;
+  height: min(68vh, 700px);
+  overflow: auto;
+  padding: 12px;
+  border-top: 1px solid var(--dcc-line-strong);
+  background: #f4f6f9;
+}
+#workbenchGuidePreview iframe { display: block; width: 100%; height: min(64vh, 672px); border: 0; background: white; }
+#workbenchGuidePreview img { max-width: 100%; height: auto; margin: auto; }
+#workbenchGuidePreview pre {
+  box-sizing: border-box;
+  width: min(100%, 730px);
+  margin: 0 auto;
+  padding: clamp(14px, 3vw, 32px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--dcc-ink);
+  background: white;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+}
+@media (max-width: 760px) {
+  .wb-shortcut-row { --guide-gap: 12px; }
+  .wb-guide-head, .wb-guide-bar { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #workbenchGuideOpen .wb-shortcut-box { transition: none; }
+}

@@ -1,0 +1,316 @@
+/* The document platform renders its chrome at 80%. Only translate shell dimensions:
+   the Portal's dashboard can keep fitting its own reference size. */
+.portal:not(.app-embedded) {
+  --shell-unit: calc(.8px / var(--portal-scale, 1));
+  --shell-bleed: calc(4 * var(--shell-unit));
+  --shell-band: calc(56 * var(--shell-unit));
+  --shell-width: calc(220 * var(--shell-unit));
+  --shell-column: var(--shell-width);
+  --shell-entry: calc(38 * var(--shell-unit));
+  --shell-start: calc(12 * var(--shell-unit));
+  --shell-icon: calc(20 * var(--shell-unit));
+  --shell-inset: calc(11 * var(--shell-unit));
+  --shell-icon-x: calc(27 * var(--shell-unit));
+  --shell-label-gap: calc(9 * var(--shell-unit));
+  --shell-sky: #55a5f4;
+  --shell-blue: #3d83e9;
+  --shell-canvas: #f4f7fb;
+  --portal-header-height: var(--shell-band);
+  background: var(--shell-sky);
+}
+.portal:not(.app-embedded).sidebar-collapsed {
+  --shell-width: calc(76 * var(--shell-unit));
+  --shell-inset: calc(9 * var(--shell-unit));
+}
+.portal:not(.app-embedded) .brandbar {
+  height: var(--shell-band);
+  min-height: var(--shell-band);
+  padding-left: var(--shell-width);
+  border: 0;
+  background: linear-gradient(90deg, var(--shell-sky), #5aaaf0);
+  box-shadow: none;
+}
+.portal:not(.app-embedded) .workarea {
+  height: calc(100% - var(--shell-band));
+  grid-template-columns: var(--shell-column) minmax(0, 1fr);
+  background: var(--shell-sky);
+}
+.portal:not(.app-embedded) .workarea > .content {
+  min-width: 0;
+  border-top-left-radius: calc(22 * var(--shell-unit));
+  background: var(--shell-canvas);
+}
+.portal:not(.app-embedded).sidebar-collapsed .workarea > .content { border-top-left-radius: calc(8 * var(--shell-unit)); }
+.portal:not(.app-embedded) #portal-sidebar {
+  width: var(--shell-width);
+  min-width: 0;
+  margin: 0;
+  position: relative;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(180deg, var(--shell-sky), var(--shell-blue));
+}
+.portal:not(.app-embedded) .side-rail {
+  min-height: 0;
+  gap: 0;
+  align-items: stretch;
+  padding: 0 0 calc(12 * var(--shell-unit));
+  background: transparent;
+}
+.portal:not(.app-embedded) #rail-logo {
+  position: absolute;
+  inset: auto 0 100%;
+  width: 100%;
+  height: var(--shell-band);
+  min-height: var(--shell-band);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--shell-sky);
+  box-shadow: none;
+}
+.portal:not(.app-embedded) #rail-logo img {
+  position: absolute;
+  top: calc(23 * var(--shell-unit));
+  left: calc(24 * var(--shell-unit));
+  display: block;
+  width: calc(156 * var(--shell-unit));
+  max-width: none;
+  height: calc(26 * var(--shell-unit));
+  object-fit: fill;
+}
+.portal:not(.app-embedded).sidebar-collapsed #rail-logo img {
+  top: calc(21 * var(--shell-unit));
+  left: calc((100% - 26 * var(--shell-unit)) / 2);
+  clip-path: inset(0 calc(100% - 26 * var(--shell-unit)) 0 0);
+}
+.portal:not(.app-embedded) #personal-office-menu {
+  display: flex;
+  align-items: stretch;
+  gap: calc(3 * var(--shell-unit));
+  /* The menu can scroll vertically. Give the painted selection room beyond the
+     column boundary so fractional Portal scales do not leave a blue seam. */
+  box-sizing: border-box;
+  width: calc(100% + var(--shell-bleed));
+  margin-inline-end: calc(-1 * var(--shell-bleed));
+  padding-inline-end: var(--shell-bleed);
+  padding-top: var(--shell-start);
+  overflow: hidden auto;
+}
+.portal:not(.app-embedded) .shell-rail-heading,
+.portal:not(.app-embedded) #side-app-menu::before {
+  flex: none;
+  height: calc(21 * var(--shell-unit));
+  padding: 0 calc(24 * var(--shell-unit)) calc(3 * var(--shell-unit));
+  color: #e1f1ff;
+  font-size: calc(10 * var(--shell-unit));
+  font-weight: 500;
+  line-height: calc(18 * var(--shell-unit));
+  white-space: nowrap;
+}
+.portal:not(.app-embedded) #side-app-menu { display: flex; align-items: stretch; gap: calc(3 * var(--shell-unit)); margin: calc(13 * var(--shell-unit)) 0 0; padding: 0; border: 0; }
+.portal:not(.app-embedded) #side-app-menu:empty { display: none; }
+.portal:not(.app-embedded) #side-app-menu::before { content: attr(aria-label); }
+.portal:not(.app-embedded).sidebar-collapsed .shell-rail-heading { display: none; }
+.portal:not(.app-embedded).sidebar-collapsed #side-app-menu::before { display: none; }
+.portal:not(.app-embedded).sidebar-collapsed #side-app-menu { margin-top: calc(8 * var(--shell-unit)); }
+.portal:not(.app-embedded) .side-rail :is(.side-item, #sidebar-toggle) {
+  --shell-surface: transparent;
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  height: var(--shell-entry);
+  min-height: var(--shell-entry);
+  gap: var(--shell-label-gap);
+  margin: 0;
+  padding: 0 calc(16 * var(--shell-unit)) 0 var(--shell-icon-x);
+  border: 0;
+  border-radius: 0;
+  color: #fff;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  font-size: calc(13 * var(--shell-unit));
+  font-weight: 400;
+  line-height: 1;
+  text-align: left;
+}
+.portal:not(.app-embedded) #portal-sidebar .side-item[hidden] { display: none; }
+.portal:not(.app-embedded) .side-rail :is(.side-item, #sidebar-toggle)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: var(--shell-unit) calc(-1 * var(--shell-bleed)) var(--shell-unit) var(--shell-inset);
+  border-radius: calc(12 * var(--shell-unit)) 0 0 calc(12 * var(--shell-unit));
+  background: var(--shell-surface);
+  pointer-events: none;
+}
+@supports (clip-path: shape(from 0 0, hline to 100%, vline to 100%, close)) {
+  .portal:not(.app-embedded) .side-rail :is(.side-item, #sidebar-toggle)::before {
+    --turn: calc(6 * var(--shell-unit));
+    --radius: calc(12 * var(--shell-unit));
+    inset-block: calc(var(--shell-unit) - var(--turn));
+    border-radius: 0;
+    clip-path: shape(
+      from 0 calc(var(--turn) + var(--radius)), arc to var(--radius) var(--turn) of var(--radius) cw,
+      hline to calc(100% - var(--shell-bleed) - var(--turn)), arc to calc(100% - var(--shell-bleed)) 0 of var(--turn) ccw,
+      hline to 100%, vline to 100%, hline to calc(100% - var(--shell-bleed)),
+      arc to calc(100% - var(--shell-bleed) - var(--turn)) calc(100% - var(--turn)) of var(--turn) ccw,
+      hline to var(--radius), arc to 0 calc(100% - var(--turn) - var(--radius)) of var(--radius) cw, close
+    );
+  }
+  .portal:not(.app-embedded).sidebar-collapsed .side-rail :is(.side-item, #sidebar-toggle)::before { --turn: 0px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .portal:not(.app-embedded) .side-rail :is(.side-item, #sidebar-toggle):hover { --shell-surface: var(--shell-canvas); color: #425f7f; }
+}
+.portal:not(.app-embedded) #portal-sidebar :is(.side-item, #sidebar-toggle) {
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.portal:not(.app-embedded) #portal-sidebar :is(.side-item, #sidebar-toggle):focus-visible {
+  --shell-surface: var(--shell-canvas);
+  color: var(--shell-selected-ink, #425f7f);
+  outline: none;
+}
+.portal:not(.app-embedded) #portal-sidebar :is(.side-item, #sidebar-toggle):focus-visible > .icon {
+  border-radius: calc(3 * var(--shell-unit));
+  outline: calc(2 * var(--shell-unit)) solid #2067bd;
+  outline-offset: calc(3 * var(--shell-unit));
+}
+.portal:not(.app-embedded) #portal-sidebar #sidebar-toggle:active { --shell-surface: var(--shell-canvas); color: #2067bd; }
+.portal:not(.app-embedded) #portal-sidebar .side-rail .side-item.active { --shell-selected-ink: #2067bd; --shell-surface: var(--shell-canvas); color: #2067bd; font-weight: 550; }
+.portal:not(.app-embedded) .side-rail :is(.side-item, #sidebar-toggle) .icon { flex: none; width: var(--shell-icon); height: var(--shell-icon); color: inherit; }
+.portal:not(.app-embedded) .side-rail .side-item .side-label { min-width: 0; overflow: hidden; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.portal:not(.app-embedded).sidebar-collapsed .side-rail :is(.side-item, #sidebar-toggle) { justify-content: center; padding: 0; }
+.portal:not(.app-embedded).sidebar-collapsed .side-rail .side-label { display: none; }
+.portal:not(.app-embedded) .side-rail .sidebar-toggle-row { width: 100%; margin: 0; padding: 0; }
+@media (max-width: 899px) {
+  .portal:not(.app-embedded) { --shell-width: calc(208 * var(--shell-unit)); --shell-column: calc(44 * var(--shell-unit)); --shell-band: calc(48 * var(--shell-unit)); --shell-icon: calc(16 * var(--shell-unit)); --shell-start: calc(8 * var(--shell-unit)); --shell-entry: calc(46 * var(--shell-unit)); --shell-icon-x: calc(20 * var(--shell-unit)); --shell-label-gap: calc(11 * var(--shell-unit)); --shell-inset: calc(5 * var(--shell-unit)); }
+  .portal:not(.app-embedded).sidebar-collapsed { --shell-width: var(--shell-column); --shell-inset: calc(3 * var(--shell-unit)); }
+  .portal:not(.app-embedded) #rail-logo img { top: calc(17 * var(--shell-unit)); }
+  .portal:not(.app-embedded).sidebar-collapsed #rail-logo img { top: calc(15 * var(--shell-unit)); }
+  .portal:not(.app-embedded):not(.sidebar-collapsed) #portal-sidebar { box-shadow: 6px 0 16px rgb(30 65 98 / 16%); }
+}
+
+/* Use the same tab inset, glyph, hit area and type size as the embedded file window. */
+.portal:not(.app-embedded) #workspace-tabs {
+  height: auto;
+  align-self: center;
+  align-items: center;
+  gap: calc(10 * var(--shell-unit));
+  padding-inline: calc(8 * var(--shell-unit)) calc(9 * var(--shell-unit));
+}
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab {
+  align-items: center;
+  height: calc(34 * var(--shell-unit));
+  padding: 0;
+  overflow: visible;
+  color: white;
+}
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab-main {
+  height: 100%;
+  gap: calc(5 * var(--shell-unit));
+  padding-inline: calc(7 * var(--shell-unit));
+  font-size: calc(14 * var(--shell-unit));
+  font-weight: 500;
+  line-height: 1.3;
+}
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab-main .icon {
+  flex: 0 0 calc(16 * var(--shell-unit));
+  width: calc(16 * var(--shell-unit));
+  height: calc(16 * var(--shell-unit));
+}
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab-main { position: relative; }
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab-close {
+  width: calc(24 * var(--shell-unit));
+  flex-basis: calc(24 * var(--shell-unit));
+}
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab.is-active::before { content: none; }
+.portal:not(.app-embedded) #workspace-tabs .workspace-tab-main[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: calc(8 * var(--shell-unit));
+  bottom: 0;
+  height: calc(2 * var(--shell-unit));
+  border-radius: calc(2 * var(--shell-unit));
+  background: rgb(255 255 255 / 85%);
+}
+.portal:not(.app-embedded) #workspace-tabs :is(.workspace-tab-main, .workspace-tab-close):focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.portal:not(.app-embedded) .side-rail { padding-bottom: calc(10 * var(--shell-unit)); }
+.portal:not(.app-embedded) .shell-account-tools {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(3 * var(--shell-unit));
+  width: 100%;
+}
+.portal:not(.app-embedded) .shell-account-tools::before {
+  content: '';
+  position: absolute;
+  inset: auto calc(19 * var(--shell-unit)) calc(100% + 7 * var(--shell-unit));
+  height: var(--shell-unit);
+  background: rgb(255 255 255 / 24%);
+}
+.portal:not(.app-embedded) #portal-sidebar .shell-account-tools #sidebar-toggle {
+  justify-content: center;
+  padding: 0;
+}
+.portal:not(.app-embedded) #portal-sidebar #sidebar-toggle .icon {
+  width: calc(18 * var(--shell-unit));
+  height: calc(18 * var(--shell-unit));
+}
+.portal:not(.app-embedded) .shell-account-tools #hero-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(44 * var(--shell-unit));
+  height: calc(44 * var(--shell-unit));
+  margin: 0 auto;
+  padding: calc(3 * var(--shell-unit));
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, #776aca 59%, transparent 62%);
+  color: #fff;
+  font-size: calc(15 * var(--shell-unit));
+  box-shadow: none;
+  cursor: pointer;
+}
+.portal:not(.app-embedded) .shell-account-tools #hero-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+.portal:not(.app-embedded) .shell-account-tools #hero-avatar:is(:hover, :focus-visible) {
+  outline: calc(2 * var(--shell-unit)) solid white;
+  outline-offset: calc(-2 * var(--shell-unit));
+}
+@media (max-width: 899px) {
+  .portal:not(.app-embedded) #workspace-tabs { gap: calc(4 * var(--shell-unit)); padding-inline: calc(3 * var(--shell-unit)) calc(5 * var(--shell-unit)); }
+  .portal:not(.app-embedded) #workspace-tabs .workspace-tab { height: calc(42 * var(--shell-unit)); }
+}
+
+/* Switching between the two workspaces is instantaneous. Keep the animation
+   on the explicit navigation-collapse control independent of this hand-off. */
+#portal-root:not(.app-embedded):not([data-user-rail-motion]) :is(.brandbar, .workarea, #portal-sidebar, .side-rail, #rail-logo),
+#portal-root.workspace-switching :is(.brandbar, .workarea, #portal-sidebar, .side-rail, .content, #rail-logo, #rail-logo img),
+#portal-root.workspace-switching #portal-sidebar :is(.side-item, .side-label, .icon) {
+  transition: none !important;
+}

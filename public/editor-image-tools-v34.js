@@ -55,13 +55,13 @@
                 position: fixed; z-index: 425; display: none; align-items: center; gap: 2px;
                 height: 38px; padding: 3px 5px; border: 1px solid #b8c0cc; border-radius: 4px;
                 background: #fff; color: #202124; box-shadow: 0 4px 14px rgba(15,23,42,.16);
-                font: 13px/1 "PingFang SC","Microsoft YaHei",sans-serif;
+                font: 13px/1 var(--file-platform-font-prefix,) "PingFang SC","Microsoft YaHei",sans-serif;
             }
             .editor-image-toolbar.is-visible { display: flex; }
             .editor-image-toolbar button {
                 width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center;
                 border: 1px solid transparent; border-radius: 3px; background: transparent; color: #283548;
-                font: 600 13px/1 "PingFang SC","Microsoft YaHei",sans-serif; cursor: pointer;
+                font: 600 13px/1 var(--file-platform-font-prefix,) "PingFang SC","Microsoft YaHei",sans-serif; cursor: pointer;
             }
             .editor-image-toolbar button:hover { background: #eef3f8; border-color: #d7dde6; }
             .editor-image-toolbar button.danger { color: #c62828; }
@@ -74,7 +74,7 @@
             }
             .editor-image-preview {
                 position: fixed; inset: 0; z-index: 1000; display: none; flex-direction: column;
-                background: rgba(13,18,26,.94); color: #fff; font-family: "PingFang SC","Microsoft YaHei",sans-serif;
+                background: rgba(13,18,26,.94); color: #fff; font-family: var(--file-platform-font-prefix,) "PingFang SC","Microsoft YaHei",sans-serif;
             }
             .editor-image-preview.is-open { display: flex; }
             .editor-image-preview-bar {
@@ -83,7 +83,7 @@
             }
             .editor-image-preview-bar button {
                 min-width: 34px; height: 32px; border: 1px solid transparent; border-radius: 3px;
-                background: transparent; color: #f8fafc; font: 600 13px/1 "PingFang SC","Microsoft YaHei",sans-serif;
+                background: transparent; color: #f8fafc; font: 600 13px/1 var(--file-platform-font-prefix,) "PingFang SC","Microsoft YaHei",sans-serif;
                 cursor: pointer;
             }
             .editor-image-preview-bar button:hover { background: #2b3544; border-color: #465267; }
@@ -203,7 +203,7 @@
     function targetWidthPercent(target) {
         return Math.max(
             MIN_WIDTH_PERCENT,
-            Math.min(MAX_WIDTH_PERCENT, (target.getBoundingClientRect().width / parentContentWidth(target)) * 100)
+            Math.min(MAX_WIDTH_PERCENT, (window.EditorGeometry.paperRect(target).width / parentContentWidth(target)) * 100)
         );
     }
 
@@ -284,8 +284,11 @@
     }
 
     function schedulePosition() {
-        cancelAnimationFrame(positionFrame);
-        positionFrame = requestAnimationFrame(positionSelection);
+        if (!selectedImageId || positionFrame) return;
+        positionFrame = requestAnimationFrame(() => {
+            positionFrame = 0;
+            positionSelection();
+        });
     }
 
     function positionSelection() {
@@ -294,30 +297,30 @@
             return;
         }
         const rect = selectedTarget.getBoundingClientRect();
-        const isFlowchart = Boolean(window.flowchartV34?.slotForImage?.(selectedImage));
-        toolbar.querySelectorAll("[data-flow-only]").forEach(button => {
-            button.hidden = !isFlowchart;
-            button.style.display = isFlowchart ? "inline-flex" : "none";
-        });
         const visible = rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight;
         if (!visible) {
-            selectionLayer.classList.remove("is-visible");
-            toolbar.classList.remove("is-visible");
+            selectionLayer.classList.toggle("is-visible", false);
+            toolbar.classList.toggle("is-visible", false);
             return;
         }
-        Object.assign(selectionLayer.style, {
-            left: `${rect.left}px`,
-            top: `${rect.top}px`,
-            width: `${rect.width}px`,
-            height: `${rect.height}px`,
+        const isFlowchart = Boolean(window.flowchartV34?.slotForImage?.(selectedImage));
+        toolbar.querySelectorAll("[data-flow-only]").forEach(button => {
+            button.toggleAttribute("hidden", !isFlowchart);
+            button.style.display = isFlowchart ? "inline-flex" : "none";
         });
-        selectionLayer.classList.add("is-visible");
+        Object.assign(selectionLayer.style, {
+            left: window.EditorGeometry.viewportPixels(rect.left),
+            top: window.EditorGeometry.viewportPixels(rect.top),
+            width: window.EditorGeometry.viewportPixels(rect.width),
+            height: window.EditorGeometry.viewportPixels(rect.height),
+        });
+        selectionLayer.classList.toggle("is-visible", true);
         const toolbarRect = toolbar.getBoundingClientRect();
         const toolbarWidth = toolbarRect.width || 300;
         const left = Math.max(8, Math.min(innerWidth - toolbarWidth - 8, rect.left));
         const top = rect.top >= 48 ? rect.top - 44 : Math.min(innerHeight - 46, rect.bottom + 6);
-        Object.assign(toolbar.style, { left: `${left}px`, top: `${Math.max(6, top)}px` });
-        toolbar.classList.add("is-visible");
+        Object.assign(toolbar.style, { left: window.EditorGeometry.viewportPixels(left), top: window.EditorGeometry.viewportPixels(Math.max(6, top)) });
+        toolbar.classList.toggle("is-visible", true);
         if (document.activeElement !== widthInput) {
             const info = isFlowchart ? window.flowchartV34?.layoutInfo?.(selectedImage) : null;
             widthInput.value = String(Math.round(info?.percent ?? targetWidthPercent(selectedTarget)));
@@ -346,8 +349,8 @@
         selectedImage = null;
         selectedImageId = null;
         selectedTarget = null;
-        selectionLayer?.classList.remove("is-visible");
-        toolbar?.classList.remove("is-visible");
+        selectionLayer?.classList.toggle("is-visible", false);
+        toolbar?.classList.toggle("is-visible", false);
     }
 
     function applyWidthPercent(percent, options = {}) {
@@ -417,11 +420,12 @@
         event.preventDefault();
         event.stopPropagation();
         window.pushUndo?.();
-        const rect = selectedTarget.getBoundingClientRect();
+        const rect = window.EditorGeometry.paperRect(selectedTarget);
         resizeSession = {
             pointerId: event.pointerId,
             direction: event.currentTarget.dataset.direction,
             startX: event.clientX,
+            scale: window.EditorGeometry.paperScale(selectedTarget),
             startWidth: rect.width,
             startHeight: rect.height,
             aspect: rect.width > 0 ? rect.height / rect.width : 1,
@@ -439,7 +443,7 @@
         if (!resizeSession || !selectedTarget) return;
         event.preventDefault();
         const direction = resizeSession.direction;
-        const delta = event.clientX - resizeSession.startX;
+        const delta = (event.clientX - resizeSession.startX) / resizeSession.scale;
         const signedDelta = direction.includes("w") ? -delta : delta;
         const width = Math.max(60, Math.min(resizeSession.maxWidth, resizeSession.startWidth + signedDelta));
         selectedTarget.style.width = `${Math.round(width)}px`;
@@ -455,7 +459,7 @@
     function finishResize(event) {
         if (!resizeSession || !selectedTarget) return;
         event?.preventDefault?.();
-        const width = selectedTarget.getBoundingClientRect().width;
+        const width = window.EditorGeometry.paperRect(selectedTarget).width;
         const percent = Math.max(MIN_WIDTH_PERCENT, Math.min(MAX_WIDTH_PERCENT, width / resizeSession.maxWidth * 100));
         selectedTarget.style.width = `${percent.toFixed(2)}%`;
         resizeSession = null;
@@ -636,8 +640,8 @@
         stage.setPointerCapture?.(event.pointerId);
         const onMove = (moveEvent) => {
             if (!previewDrag) return;
-            previewPanX = previewDrag.panX + moveEvent.clientX - previewDrag.startX;
-            previewPanY = previewDrag.panY + moveEvent.clientY - previewDrag.startY;
+            previewPanX = previewDrag.panX + (moveEvent.clientX - previewDrag.startX) / window.EditorGeometry.viewportScale();
+            previewPanY = previewDrag.panY + (moveEvent.clientY - previewDrag.startY) / window.EditorGeometry.viewportScale();
             renderPreviewTransform();
         };
         const onUp = () => {

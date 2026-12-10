@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="74" height="48" viewBox="0 0 74 48" fill="none">
+  <style>
+    #night { display:none }
+    #night:target { display:inline }
+    #night:target ~ #day { display:none }
+  </style>
+  <g id="night" stroke-linecap="round" stroke-linejoin="round">
+    <g fill="#F6F4D9">
+      <path d="M12 12l1-3 1 3 3 1-3 1-1 3-1-3-3-1z"/>
+      <path d="M59 9l.8-2 .8 2 2 .8-2 .8-.8 2-.8-2-2-.8z"/>
+      <circle cx="19" cy="27" r="1.05"/><circle cx="58" cy="24" r="1.05"/>
+    </g>
+    <path d="M44 8a14 14 0 1 0 10 20A15 15 0 0 1 44 8Z" fill="#FFE7AB" stroke="#EDD7A5" stroke-width="1.3"/>
+    <path d="M11 38h5a5 5 0 0 1 8-4 7 7 0 0 1 13 2h4a2 2 0 0 1 0 4H11" stroke="#D8E5FC" fill="#8FA9D2" stroke-width="1.2"/>
+  </g>
+  <g id="day" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="34" cy="19" r="9" fill="#FFCC72" stroke="#E8A54E" stroke-width="1.5"/>
+    <path d="M34 5V2m0 34v-3M20 19h-3m34 0h-3M24 9l-2-2m22 22 2 2M44 9l2-2M24 29l-2 2" stroke="#EDA64E" stroke-width="1.7"/>
+    <path d="M12 33h5a5 5 0 0 1 8-4 7 7 0 0 1 13 2h3a3 3 0 0 1 0 6H12" stroke="#AECFE5" fill="#FFF" stroke-width="1.4"/>
+    <path d="M49 14h3a4 4 0 0 1 7-2h3" stroke="#A5CADF" stroke-width="1.3"/>
+  </g>
+</svg>

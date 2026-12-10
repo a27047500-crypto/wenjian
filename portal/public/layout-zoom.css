@@ -1,0 +1,38 @@
+/* At browser zoom the browser window pans over the same layout canvas. */
+@media screen {
+  html[data-browser-zoom] {
+    overflow: auto !important;
+    overscroll-behavior: contain;
+  }
+  html[data-browser-zoom] > body {
+    position: relative;
+    width: calc(var(--layout-canvas-width) / var(--platform-view-scale, 1)) !important;
+    min-height: calc(var(--layout-canvas-height) / var(--platform-view-scale, 1));
+    max-width: none !important;
+    margin: 0;
+  }
+  html[data-browser-zoom] > body:has(> :is(#portal-root, .shell)) {
+    height: calc(var(--layout-canvas-height) / var(--platform-view-scale, 1)) !important;
+    /* Fixed panels stay with their pane while the outer window is panned. */
+    transform: translateZ(0);
+  }
+  html[data-layout-fill]:not([data-layout-reference]) { --layout-measured: yes; }
+  /* A layered important declaration takes precedence over the application's
+     unlayered per-row settings only while distributing the measured tracks. */
+  @layer platform-viewport {
+    html[data-layout-fill]:not([data-layout-reference]) [data-layout-columns] {
+      grid-template-columns: repeat(var(--layout-column-count), minmax(0, 1fr)) !important;
+    }
+  }
+  html[data-layout-reference] {
+    --layout-canvas-width: var(--layout-reference-width) !important;
+    --layout-canvas-height: var(--layout-reference-height) !important;
+    --layout-vw: calc(var(--layout-reference-width) / 100) !important;
+    --layout-vh: calc(var(--layout-reference-height) / 100) !important;
+  }
+  /* Native zoom can settle after the shell's resize listener has fired. */
+  html[data-browser-zoom] #portal-root {
+    --portal-layout-width: calc(var(--layout-canvas-width) / var(--portal-scale)) !important;
+    --portal-layout-height: calc(var(--layout-canvas-height) / var(--portal-scale)) !important;
+  }
+}

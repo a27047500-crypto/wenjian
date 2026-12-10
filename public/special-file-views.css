@@ -1,0 +1,141 @@
+.file-view-switch {
+  display: inline-flex; flex: none; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 8px; background: var(--ios-group-fill);
+}
+.file-view-switch button {
+  display: inline-grid; place-items: center; width: 30px; height: 26px;
+  min-height: 0; padding: 0; border: 0; border-radius: 6px;
+  color: var(--wb-muted); background: transparent; cursor: pointer;
+}
+.file-view-switch button[aria-pressed=true] {
+  background: var(--wb-surface); color: var(--wb-accent); box-shadow: var(--ios-shadow);
+}
+.file-view-switch button:focus-visible, .file-view-tile:focus-visible {
+  outline: 2px solid var(--wb-accent); outline-offset: -2px;
+}
+.file-view-switch svg {
+  width: 15px; height: 15px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.file-view-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 134px), 1fr));
+  align-content: start; gap: 9px; padding: 12px;
+}
+.file-view-tile {
+  min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; padding: 10px 8px; border-radius: var(--ios-control-radius); border: 1px solid var(--wb-line);
+  background: var(--wb-surface); color: var(--wb-ink); text-align: center; font: var(--wb-type-body);
+}
+button.file-view-tile { cursor: pointer; }
+.file-view-tile:is(:hover,[aria-pressed=true],[aria-selected=true],.is-selected) {
+  background: var(--wb-blue-tint); border-color: var(--wb-blue-edge);
+}
+.file-view-glyph {
+  width: 33px; height: 40px; flex: none; color: var(--wb-blue-mid);
+  fill: var(--wb-surface); stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round;
+}
+.file-view-glyph path + path { fill: none; }
+.file-view-name, .file-view-meta { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.file-view-name { color: var(--wb-accent); font: var(--wb-type-body); }
+.file-view-meta { color: var(--wb-muted); font: var(--wb-type-control); font-variant-numeric: tabular-nums; }
+
+/* The board keeps its department groups, inspectors and schedules when switching. */
+.file-view-tools { display: flex; align-items: center; gap: 6px; }
+.file-page-control {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; margin-inline-start: auto;
+  color: var(--wb-muted); font: var(--wb-type-control); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.file-page-control button {
+  display: inline-grid; place-items: center; width: 28px; min-width: 28px; height: 28px; min-height: 28px;
+  padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--wb-accent); cursor: pointer;
+}
+.file-page-control button:hover:enabled { background: var(--wb-blue-tint); }
+.file-page-control button:focus-visible { outline: 2px solid var(--wb-accent); outline-offset: -2px; }
+.file-page-control button:disabled { color: var(--wb-muted); opacity: .38; cursor: default; }
+.file-page-control svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.file-column-control {
+  display: inline-flex; flex: none; align-items: center; gap: 6px; margin: 0;
+  color: var(--wb-muted); font: var(--wb-type-control); white-space: nowrap;
+}
+.file-column-control[hidden] { display: none !important; }
+.file-column-control select[data-file-column-scope] {
+  box-sizing: border-box; width: auto; min-width: 0; max-width: 100%; height: 28px; min-height: 28px;
+  margin: 0; padding: 0 6px; border: 1px solid var(--wb-line); border-radius: 7px;
+  background-color: var(--wb-surface); color: var(--wb-ink); font: inherit; cursor: pointer;
+}
+/* Apply an explicit cap to the cards across the different file collections.
+   Auto returns control to the collection's own layout. */
+[data-file-grid-scope][data-file-columns]:not([data-file-layout=list], [data-file-layout=list] *, [data-presentation=list] *) {
+  --file-track-width: calc((100% + 9px) / var(--file-columns) - 9px);
+  column-gap: 9px !important;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(134px, var(--file-track-width))), 1fr)) !important;
+}
+.dept-file-code { display: none; }
+.dept-file-list[data-file-layout=list] :is(.dept-process-groups,.dept-file-cards) { display: grid; grid-template-columns: 1fr; gap: 0; }
+.dept-file-list[data-file-layout=list] [hidden] { display: none; }
+.dept-file-list[data-file-layout=list] .dept-file-name {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-content: center; gap: 6px;
+  width: 100%; height: auto; min-height: 34px; padding: 4px 8px; border: 0; border-bottom: 1px solid var(--wb-line); border-radius: 0; text-align: start;
+}
+.dept-file-list[data-file-layout=list] .dept-file-code { display: inline; color: var(--wb-muted); font: var(--wb-type-control); }
+.dept-file-list[data-file-layout=list] .dept-file-name svg { width: 16px; height: 16px; }
+.overview-detail-list[data-file-layout=grid],
+.wp-plan-rows[data-file-layout=grid],
+#wp-follow-items[data-file-layout=grid] .wp-queue-rows,
+.ev-packages[data-file-layout=grid] .ev-package-body,
+.ev-packages[data-file-layout=grid] .ev-disclosure[open] {
+  display: grid; gap: 8px; padding: 9px; align-content: start;
+  grid-template-columns: repeat(auto-fill,minmax(min(100%,135px),1fr));
+}
+.overview-detail-list[data-file-layout=grid] > [data-detail-dept]:not([hidden]) { display: contents; }
+.overview-detail-list[data-file-layout=grid] .overview-detail-row:not([hidden]),
+.wp-plan-rows[data-file-layout=grid] .wp-record-row,
+#wp-follow-items[data-file-layout=grid] .wp-queue-row,
+.ev-packages[data-file-layout=grid] .ev-file-row {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  width: 100%; min-height: 82px; padding: 9px; border: 1px solid var(--wb-line); border-radius: var(--ios-control-radius);
+  text-align: center; box-sizing: border-box;
+}
+.overview-detail-list[data-file-layout=grid] .overview-record-name,
+.wp-plan-rows[data-file-layout=grid] .wp-record-name,
+#wp-follow-items[data-file-layout=grid] .wp-queue-identity {
+  display: block; max-width: 100%; min-width: 0; text-align: center; overflow: hidden; text-overflow: ellipsis;
+}
+.overview-detail-list[data-file-layout=grid] .overview-record-code { max-width: 100%; text-align: center; }
+.overview-detail-list[data-file-layout=grid] .overview-row-dept,
+.wp-plan-rows[data-file-layout=grid] :is(.wp-record-stage,.wp-status,.wp-chevron,.wp-record-name small),
+#wp-follow-items[data-file-layout=grid] :is(.wp-queue-stage,.wp-status,.wp-chevron,.wp-queue-identity small) { display: none; }
+.wp-plan-rows[data-file-layout=grid] li, #wp-follow-items[data-file-layout=grid] .wp-queue-rows li { min-width: 0; border: 0; }
+.wp-plan-rows[data-file-layout=grid] .wp-record-icon,
+#wp-follow-items[data-file-layout=grid] .wp-record-icon { color: var(--wb-accent); background: transparent; border: 0; }
+.wp-plan-rows[data-file-layout=grid] .wp-record-icon .board-icon,
+#wp-follow-items[data-file-layout=grid] .wp-record-icon .board-icon { display: none; }
+.wp-record-icon .file-view-glyph { display: none; }
+.wp-plan-rows[data-file-layout=grid] .wp-record-icon .file-view-glyph,
+#wp-follow-items[data-file-layout=grid] .wp-record-icon .file-view-glyph { display: block; width: 25px; height: 30px; }
+.ev-file-info .ev-merged-name { display: none; }
+.ev-packages[data-file-layout=grid] .ev-file-info .ev-merged-name { display: block; }
+.ev-packages[data-file-layout=grid] :is(.ev-section-head,.ev-disclosure,.ev-empty,.ev-disclosure summary) { grid-column: 1 / -1; }
+/* One document mark for card mode, with the existing compact marks kept for rows. */
+.overview-detail-row > .file-view-glyph, .dept-file-name > .file-view-glyph, .ev-file-row > .file-view-glyph { display: none; }
+.overview-detail-list[data-file-layout=grid] .overview-doc-icon,
+.dept-file-list[data-file-layout=grid] .dept-file-name > .board-icon,
+#pdfManagerContent .ev-packages[data-file-layout=grid] .ev-file-row > .ev-record-icon { display: none; }
+.overview-detail-list[data-file-layout=grid] .file-view-glyph,
+.dept-file-list[data-file-layout=grid] .dept-file-name > .file-view-glyph,
+#pdfManagerContent .ev-packages[data-file-layout=grid] .ev-file-row > .file-view-glyph { display: block; width: 25px; height: 30px; }
+.overview-detail-list[data-file-layout=grid] .overview-record-name { display: block; min-height: 0; line-height: 1.5; text-align: center; }
+.overview-detail-list[data-file-layout=grid] .overview-record-name > span { display: block; }
+.overview-detail-list[data-file-layout=grid] { grid-auto-rows: max-content; }
+.overview-detail-list[data-file-layout=grid] :is(.overview-record-name,.overview-record-code) { flex: none; }
+.wp-plan-rows[data-file-layout=grid] .wp-record-name strong,
+#wp-follow-items[data-file-layout=grid] .wp-queue-identity strong { color: var(--wb-accent); font-weight: var(--wb-weight-regular); }
+#pdfManagerContent .ev-packages[data-file-layout=grid] .ev-file-row { align-items: center; justify-content: center; gap: 5px; }
+#pdfManagerContent .ev-packages[data-file-layout=grid] .ev-file-info {
+  display: flex; flex: 0 0 auto; flex-direction: column; align-items: center; gap: 3px; width: 100%; text-align: center;
+}
+.ev-packages[data-file-layout=grid] .ev-file-info > strong { color: var(--wb-accent); font-weight: var(--wb-weight-regular); }
+.ev-packages[data-file-layout=grid] .ev-file-context { justify-content: center; }
+#pdfManagerContent .ev-packages[data-file-layout=grid] .ev-actions { margin: 0; justify-content: center; }
+.wp-plan-rows[data-file-layout=grid] > .wp-empty { grid-column: 1 / -1; }
+

@@ -1,0 +1,127 @@
+[
+  {
+    "key": "dcc",
+    "name": "文件中心",
+    "code": "DCC",
+    "homeUrl": "/sop/?portal=portal-v2&v=20260812-department-workbench-v36-portal-nav-v1",
+    "localHomeUrl": "http://127.0.0.1:3100/",
+    "summary": "已发布文件与最近更新",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "qsa",
+    "name": "供应商审核",
+    "code": "QSA",
+    "homeUrl": "/qsa/",
+    "localHomeUrl": "http://127.0.0.1:4175/",
+    "accountUrl": "/qsa/#access",
+    "localAccountUrl": "http://127.0.0.1:4175/#access",
+    "summary": "审核计划、现场审核、整改与独立验证",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "ysp",
+    "name": "体系管理",
+    "code": "YSP",
+    "homeUrl": "/ysp/?v=20260907-ysp-cache-v1#/dashboard",
+    "localHomeUrl": "http://127.0.0.1:3222/ysp/#/dashboard",
+    "summary": "体系资料、审核项目、问题整改与费用管理",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "ccc",
+    "name": "产品认证",
+    "code": "CCC",
+    "homeUrl": "/ccc/",
+    "localHomeUrl": "http://127.0.0.1:3192/",
+    "accountUrl": "/ccc/#/accounts",
+    "localAccountUrl": "http://127.0.0.1:3192/#/accounts",
+    "summary": "预算项目、证书维护、监督与费用风险",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "qms",
+    "name": "不符合项",
+    "code": "QMS",
+    "homeUrl": "/qms/?portal=portal-v2#/dashboard",
+    "localHomeUrl": "http://127.0.0.1:4173/qms/?portal=portal-v2#/dashboard",
+    "accountUrl": "/qms/?portal=portal-v2#/admin",
+    "localAccountUrl": "http://127.0.0.1:4173/qms/?portal=portal-v2#/admin",
+    "tasksUrl": "/qms/?portal=portal-v2#/tasks",
+    "workUrl": "/qms/?portal=portal-v2#/cases",
+    "summary": "案件、纠正措施、审批、验证与关闭",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "cal",
+    "name": "校准设备",
+    "code": "CAL",
+    "homeUrl": "/cal/#/dashboard",
+    "localHomeUrl": "http://127.0.0.1:4177/#/dashboard",
+    "accountUrl": "/cal/#/settings",
+    "localAccountUrl": "http://127.0.0.1:4177/#/settings",
+    "tasksUrl": "/cal/#/tasks",
+    "alertsUrl": "/cal/#/alerts",
+    "summary": "设备台账、校准计划、送检与到期预警",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "legal",
+    "name": "法律法规",
+    "code": "LEGAL",
+    "homeUrl": "/legal/#/dashboard",
+    "localHomeUrl": "http://127.0.0.1:8899/#/dashboard",
+    "accountUrl": "/legal/#/accounts",
+    "localAccountUrl": "http://127.0.0.1:8899/#/accounts",
+    "tasksUrl": "/legal/#/obligations",
+    "alertsUrl": "/legal/#/changes",
+    "summary": "来源核验、适用判定、评价、整改与变更",
+    "roles": [
+      "employee",
+      "manager",
+      "business_admin",
+      "portal_admin"
+    ]
+  },
+  {
+    "key": "admin",
+    "name": "平台管理",
+    "code": "PORTAL",
+    "homeUrl": "#/admin",
+    "summary": "应用目录、接口健康、公告与审计",
+    "roles": [
+      "portal_admin"
+    ]
+  }
+]
+

@@ -1,0 +1,7 @@
+本平台在 Windows 浏览器中使用小米 MiSans 字体，版本 4.003。
+
+Copyright © 2020-2023 Beijing Xiaomi Mobile Software Co.,Ltd. All Rights Reserved.
+
+使用许可：MiSans 字体知识产权许可协议（完整协议见同目录 License.pdf）。
+本目录中的 WOFF2 切片由小米字体服务提供。
+官方网站：https://hyperos.mi.com/font/

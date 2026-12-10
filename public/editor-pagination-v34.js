@@ -17,6 +17,19 @@
     const RESIZABLE_TABLE_SELECTOR =
         "table.editable-table, table.premium-matrix, table.sipoc-table";
     const MAX_REFLOW_STEPS = 1200;
+    // 20261201: 1200 steps ran out on long continuous bodies (30+ pages) and
+    // left the remaining content stacked on the last pages. The budget now
+    // scales with the pages the root spans, existing plus newly created
+    // (120 per page, never below 1200), so roots of up to 10 pages keep
+    // exactly the original limit.
+    const REFLOW_STEPS_PER_ROOT_PAGE = 120;
+
+    function rootPageSpan(root) {
+        const origin = pageOrigin(root);
+        let count = 1;
+        for (let next = root.nextElementSibling; next && next.dataset.paginationContinuation === "true" && next.dataset.paginationOrigin === origin; next = next.nextElementSibling) count += 1;
+        return count;
+    }
     const MAX_STAGNANT_REFLOW_STEPS = 12;
     const MAX_TALL_ROW_SPLIT_STEPS = 200;
     const EDITOR_CONTROL_SELECTOR =
@@ -124,6 +137,12 @@
     let reflowTimer = 0;
     let structuralReflowTimer = 0;
     let structuralMutationGuardUntil = 0;
+    // 20261130 jitter fix: typing overflow is paginated in place after a short
+    // pause, and guard-window drops are retried once when a page still overflows.
+    let liveOverflowTimer = 0;
+    let guardRetryTimer = 0;
+    let imeComposing = false;
+    let forcedOverflowRuns = [];
     let reflowing = false;
     let printIsolationActive = false;
     let printReleaseTimer = 0;
@@ -134,6 +153,7 @@
     let statusElement = null;
     let lastReason = "init";
     let contextDock = null;
+    let contextDockLayout = null;
     let activeContextBlock = null;
     let activeTableWrapper = null;
     let activeTableCell = null;
@@ -196,10 +216,9 @@
 
     function captureStructuralViewport(reason = "structural-edit", options = {}) {
         window.clearTimeout(structuralViewportRestoreTimer);
-        const viewport =
-            !options.current && activeContextViewport
-                ? activeContextViewport
-                : { x: window.scrollX, y: window.scrollY };
+        // Restore to where the user is looking when the action happens. The
+        // context viewport recorded at cell activation can be long stale.
+        const viewport = { x: window.scrollX, y: window.scrollY };
         pendingStructuralViewport = {
             x: viewport.x,
             y: viewport.y,
@@ -246,6 +265,28 @@
         restoreStructuralViewport(event.detail?.reason || "");
     });
 
+    // Read-only views (approved files and their PDF export) never run the
+    // editing passes that refresh the directory, so its saved page numbers
+    // would stay stale. Refresh only the numbers; display only, never saved.
+    let readOnlyTocFrame = 0;
+    const refreshReadOnlyToc = () => {
+        if (window.editorCanModifyDocument?.() !== false || readOnlyTocFrame) return;
+        readOnlyTocFrame = window.requestAnimationFrame(() => {
+            readOnlyTocFrame = 0;
+            if (document.documentElement.dataset.editorDocumentState !== "ready") return;
+            window.updateTOC?.({ pageNumbersOnly: true, silent: true });
+        });
+    };
+    document.addEventListener("pagination-v2:complete", refreshReadOnlyToc);
+    document.addEventListener("editor-visible", refreshReadOnlyToc);
+    new MutationObserver(refreshReadOnlyToc).observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-pagination-completed-at", "data-editor-document-state"],
+    });
+    window.addEventListener("beforeprint", () => {
+        if (window.editorCanModifyDocument?.() === false) window.updateTOC?.({ pageNumbersOnly: true, silent: true });
+    });
+
     function currentReflowStepLimit() {
         if (document.querySelector('#document-wrapper [data-editor-continuous-body="true"]')) return MAX_REFLOW_STEPS;
         return /column-resize|^init(?:-ready)?(?:-stabilize)?$|^restore(?:-stabilize)?$/.test(lastReason)
@@ -286,6 +327,7 @@
     function reasonChangesLayout(reason = "") {
         return (
             reason === "input" ||
+            reason === "live-overflow" ||
             reason === "image" ||
             reason.startsWith("image-") ||
             reason.startsWith("flowchart-") ||
@@ -306,7 +348,36 @@
         );
     }
 
+    // 20261201 long-document mode: remember how long a pagination pass takes.
+    let paginationStartedAt = 0;
+    let paginationStartReason = "";
+    let lastPaginationDuration = 0;
+    const LONG_DOCUMENT_MS = 1500;
+    const LONG_DOCUMENT_PAGES = 14;
+    const GROWING_PAGE_CLASS = "pagination-page-growing";
+
+    function isLongDocument() {
+        return lastPaginationDuration > LONG_DOCUMENT_MS ||
+            document.querySelectorAll("#document-wrapper > :is(.a4-page, .a4-page-landscape)").length > LONG_DOCUMENT_PAGES;
+    }
+
+    function clearGrowingPages() {
+        document.querySelectorAll(`#document-wrapper .${GROWING_PAGE_CLASS}`).forEach((page) => page.classList.remove(GROWING_PAGE_CLASS));
+    }
+
     function setPaginationLifecycleState(state, reason = "", overflow = 0) {
+        if (state === "working" && !paginationStartedAt) {
+            paginationStartedAt = performance.now();
+            paginationStartReason = String(reason || "");
+        }
+        if ((state === "ready" || state === "error") && paginationStartedAt) {
+            // Opening/restoring a file includes fonts and images; only edit
+            // passes say how expensive a pagination pass is for this document.
+            const editPass = !/^(init|restore)/.test(paginationStartReason);
+            if (editPass) lastPaginationDuration = performance.now() - paginationStartedAt;
+            paginationStartedAt = 0;
+            document.documentElement.dataset.paginationLastMs = String(Math.round(lastPaginationDuration));
+        }
         const root = document.documentElement;
         root.dataset.paginationState = state;
         if (reason) root.dataset.paginationReason = reason;
@@ -608,11 +679,13 @@
     }
 
     function isOverlayControl(node) {
+        // 20261201 perf: the former third test, node.matches(":scope > .no-print"),
+        // can never be true (inside matches() :scope is the node itself) and
+        // cost ~18% of a long document's pagination. Behaviour is unchanged.
         return (
             node.nodeType === Node.ELEMENT_NODE &&
             (node.classList.contains("pagination-overlay-control") ||
-                node.classList.contains("pagination-continuation-label") ||
-                node.matches(":scope > .no-print"))
+                node.classList.contains("pagination-continuation-label"))
         );
     }
 
@@ -758,7 +831,7 @@
 
     function renderedNodeBottom(node) {
         if (!node) return 0;
-        const nodeRect = node.getBoundingClientRect();
+        const nodeRect = window.EditorGeometry.paperRect(node);
         return Array.from(
             node.querySelectorAll(
                 "table, img, svg, canvas, video, object, iframe, embed"
@@ -772,7 +845,7 @@
                 return bottom;
             }
             const style = getComputedStyle(descendant);
-            const rect = descendant.getBoundingClientRect();
+            const rect = window.EditorGeometry.paperRect(descendant);
             if (
                 rect.height <= 0.5 ||
                 style.display === "none" ||
@@ -785,19 +858,26 @@
         }, nodeRect.bottom);
     }
 
+    // 20261201: pages are paginated at the print scale but shown at the
+    // platform display scale (0.8 on screen). Windows hints SimSun at small
+    // pixel sizes, so a narrow cell can wrap one line more on screen than at
+    // the measured scale and push a table past the paper. Keep about one
+    // line of headroom when deciding that a page is full.
+    const PAGE_BOTTOM_SAFETY = 20;
+
     function pageOverflowMetrics(page) {
         if (!page || page.id === "page-cover") return null;
         const cell = getContentCell(page);
         const nodes = getFlowNodes(cell);
         if (!cell || !nodes.length) return null;
 
-        const pageRect = page.getBoundingClientRect();
+        const pageRect = window.EditorGeometry.paperRect(page);
         const pageStyle = getComputedStyle(page);
         const printableBottom =
-            pageRect.bottom - parseFloat(pageStyle.paddingBottom || "0");
+            pageRect.bottom - parseFloat(pageStyle.paddingBottom || "0") - PAGE_BOTTOM_SAFETY;
         const contentBottom = nodes.reduce(
             (bottom, node) => Math.max(bottom, renderedNodeBottom(node)),
-            cell.getBoundingClientRect().top
+            window.EditorGeometry.paperRect(cell).top
         );
         return {
             printableBottom,
@@ -806,18 +886,56 @@
         };
     }
 
+    // 20261201 perf: same rule as pageOverflowMetrics(page).overflowBy > 1
+    // (max rendered bottom > printableBottom + 1), but it walks the flow from
+    // the page tail and stops at the first node that crosses the limit. While
+    // a page is being split it is almost always the last node, so most checks
+    // measure one node instead of every node and descendant on the page.
+    function renderedNodeBottomExceeds(node, limit) {
+        if (!node) return false;
+        if (window.EditorGeometry.paperRect(node).bottom > limit) return true;
+        for (const descendant of node.querySelectorAll(
+            "table, img, svg, canvas, video, object, iframe, embed"
+        )) {
+            if (descendant.closest(".no-print, .pagination-overlay-control")) continue;
+            const style = getComputedStyle(descendant);
+            const rect = window.EditorGeometry.paperRect(descendant);
+            if (
+                rect.height <= 0.5 ||
+                style.display === "none" ||
+                style.visibility === "hidden" ||
+                style.position === "fixed"
+            ) {
+                continue;
+            }
+            if (rect.bottom > limit) return true;
+        }
+        return false;
+    }
+
     function pageOverflows(page) {
-        const metrics = pageOverflowMetrics(page);
-        return Boolean(metrics && metrics.overflowBy > 1);
+        if (!page || page.id === "page-cover") return false;
+        const cell = getContentCell(page);
+        const nodes = getFlowNodes(cell);
+        if (!cell || !nodes.length) return false;
+        const pageRect = window.EditorGeometry.paperRect(page);
+        const pageStyle = getComputedStyle(page);
+        const printableBottom =
+            pageRect.bottom - parseFloat(pageStyle.paddingBottom || "0") - PAGE_BOTTOM_SAFETY;
+        const limit = printableBottom + 1;
+        for (let index = nodes.length - 1; index >= 0; index -= 1) {
+            if (renderedNodeBottomExceeds(nodes[index], limit)) return true;
+        }
+        return window.EditorGeometry.paperRect(cell).top > limit;
     }
 
     function nodeExceedsPrintablePage(node, page) {
         const cell = getContentCell(page);
         if (!node || !cell) return false;
-        const pageRect = page.getBoundingClientRect();
+        const pageRect = window.EditorGeometry.paperRect(page);
         const pageStyle = getComputedStyle(page);
-        const cellRect = cell.getBoundingClientRect();
-        const nodeRect = node.getBoundingClientRect();
+        const cellRect = window.EditorGeometry.paperRect(cell);
+        const nodeRect = window.EditorGeometry.paperRect(node);
         const nodeStyle = getComputedStyle(node);
         const availableHeight =
             pageRect.bottom -
@@ -842,19 +960,19 @@
         const cell = getContentCell(page);
         const candidates = Array.from(nodes || []).filter(Boolean);
         if (!cell || !candidates.length) return false;
-        const pageRect = page.getBoundingClientRect();
+        const pageRect = window.EditorGeometry.paperRect(page);
         const pageStyle = getComputedStyle(page);
         const availableHeight =
             pageRect.bottom -
             parseFloat(pageStyle.paddingBottom || "0") -
-            cell.getBoundingClientRect().top;
+            window.EditorGeometry.paperRect(cell).top;
         const first = candidates[0];
         const last = candidates[candidates.length - 1];
         const firstStyle = getComputedStyle(first);
         const lastStyle = getComputedStyle(last);
         const groupHeight =
             renderedNodeBottom(last) -
-            first.getBoundingClientRect().top +
+            window.EditorGeometry.paperRect(first).top +
             parseFloat(firstStyle.marginTop || "0") +
             parseFloat(lastStyle.marginBottom || "0");
         return groupHeight > availableHeight + 1;
@@ -866,7 +984,12 @@
     }
 
     function firstFlowNode(cell) {
-        return getFlowNodes(cell)[0] || null;
+        // 20261201 perf: stop at the first flow node instead of listing all.
+        if (!cell) return null;
+        for (let node = cell.firstElementChild; node; node = node.nextElementSibling) {
+            if (!isOverlayControl(node)) return node;
+        }
+        return null;
     }
 
     function insertAtFlowStart(cell, nodes) {
@@ -2160,12 +2283,12 @@
         if (!cell) return 0;
         const range = document.createRange();
         range.selectNodeContents(cell);
-        const rect = range.getBoundingClientRect();
+        const rect = window.EditorGeometry.paperRect(range);
         return Math.max(
             rect.height || 0,
             ...Array.from(cell.children)
                 .filter((node) => !isNonContentNode(node))
-                .map((node) => node.getBoundingClientRect().height || 0),
+                .map((node) => window.EditorGeometry.paperRect(node).height || 0),
             0
         );
     }
@@ -2406,9 +2529,11 @@
         const body = table.tBodies?.[0];
         const row = body?.rows?.[body.rows.length - 1];
         if (!row) return false;
+        // 20261201 perf: the cheap row-height test runs before the full-page metrics.
+        const rowRect = window.EditorGeometry.paperRect(row);
+        if (rowRect.height < 72) return false;
         const metrics = pageOverflowMetrics(page);
-        const rowRect = row.getBoundingClientRect();
-        if (!metrics || rowRect.height < 72) return false;
+        if (!metrics) return false;
         const retainedHeight = rowRect.height - metrics.overflowBy;
         if (retainedHeight < 48 || metrics.overflowBy < 8) return false;
         return Array.from(row.cells).some((cell) => {
@@ -4253,6 +4378,7 @@
                 }
             });
             element.classList.remove(
+                GROWING_PAGE_CLASS,
                 "pagination-overflow",
                 "pagination-overlay-control",
                 EMPTY_SIPOC_ROOT_CLASS,
@@ -5389,7 +5515,8 @@
         let previousProgressSignature = "";
         let stagnantSteps = 0;
 
-        while (page && safety < maxReflowSteps) {
+        const startSpan = rootPageSpan(root);
+        while (page && safety < Math.max(maxReflowSteps, (startSpan + created) * REFLOW_STEPS_PER_ROOT_PAGE)) {
             pruneEmptyGeneratedTableFragments(page);
             if (safety % 250 === 0) {
                 const traceCell = getContentCell(page);
@@ -5473,7 +5600,7 @@
                 progressLast?.children?.length || 0,
                 progressLast?.querySelectorAll?.("tr")?.length || 0,
                 Math.round(
-                    progressLast?.getBoundingClientRect?.().height || 0
+                    (progressLast ? window.EditorGeometry.paperRect(progressLast).height : 0)
                 ),
                 getFlowNodes(getContentCell(nextPage)).length,
             ].join("|");
@@ -5510,8 +5637,7 @@
                     movedNodes: moveResult.nodes.length,
                     movedNodeClass: moveResult.nodes[0]?.className || "",
                     movedNodeHeight:
-                        moveResult.nodes[0]?.getBoundingClientRect?.().height ||
-                        0,
+                        (moveResult.nodes[0] ? window.EditorGeometry.paperRect(moveResult.nodes[0]).height : 0),
                     nextFlowNodes:
                         getFlowNodes(getContentCell(nextPage)).length,
                 });
@@ -5676,11 +5802,35 @@
             .join("|");
     }
 
+    // Evaluate page breaks at the same CSS resolution as printing. Zoomed
+    // table borders snap to device pixels and otherwise change the split row.
+    function beginPrintScaleMeasurement() {
+        const wrapper = document.getElementById("document-wrapper");
+        if (!wrapper || Math.abs(window.EditorGeometry.paperScale(wrapper) - 1) < .001) return null;
+        const left = window.scrollX;
+        const top = window.scrollY;
+        wrapper.setAttribute("data-print-scale-measurement", "");
+        return () => {
+            if (!wrapper.hasAttribute("data-print-scale-measurement")) return;
+            wrapper.removeAttribute("data-print-scale-measurement");
+            // Keep the browser's scroll anchor on the displayed scale across
+            // the synchronous measurement, including mid-document repagination.
+            if (window.scrollX !== left || window.scrollY !== top) {
+                window.scrollTo({left, top, behavior: "instant"});
+            }
+        };
+    }
+
     function refreshCurrentPaginationState(reason) {
         const pages = Array.from(document.querySelectorAll(PAGE_SELECTOR));
-        pages.forEach((page) => {
-            page.classList.toggle("pagination-overflow", pageOverflows(page));
-        });
+        const restoreDisplay = beginPrintScaleMeasurement();
+        try {
+            pages.forEach((page) => {
+                page.classList.toggle("pagination-overflow", pageOverflows(page));
+            });
+        } finally {
+            restoreDisplay?.();
+        }
         const pageCount = updatePageNumbers();
         const overflow = pages.filter((page) =>
             page.classList.contains("pagination-overflow")
@@ -5728,8 +5878,12 @@
         window.clearTimeout(structuralReflowTimer);
         reflowTimer = 0;
         structuralReflowTimer = 0;
+        const immediateReasonForGrowth =
+            ["manual", "print", "init", "live-overflow"].includes(reason) || !activeDocumentEditable();
+        // A temporarily grown page must be measured at its real paper height.
+        if (immediateReasonForGrowth) clearGrowingPages();
         const immediateReason =
-            ["manual", "print", "init"].includes(reason) ||
+            ["manual", "print", "init", "live-overflow"].includes(reason) ||
             reason.startsWith("insert-") ||
             (reason.startsWith("format-") &&
                 formatCommandChangesLayout(reason.slice(7))) ||
@@ -5767,6 +5921,9 @@
             return refreshCurrentPaginationState(reason);
         }
         const formattingSelectionToken = insertFormattingSelectionMarkers();
+        const liveCaret = activeDocumentEditable() ? insertLiveCaretMarker() : null;
+        window.clearTimeout(liveOverflowTimer);
+        liveOverflowTimer = 0;
         reflowing = true;
         structuralMutationGuardUntil = Math.max(
             structuralMutationGuardUntil,
@@ -5777,6 +5934,7 @@
         setStatus("正在整理分页", "working");
 
         let paginationResult = null;
+        const restoreDisplay = beginPrintScaleMeasurement();
         try {
             const debug = {
                 reason,
@@ -5909,6 +6067,7 @@
                 page.classList.toggle("pagination-overflow", pageOverflows(page));
             });
             const overflow = document.querySelectorAll(".pagination-overflow").length;
+            restoreDisplay?.();
             lastPaginatedLayoutRevision = layoutRevision;
             document.documentElement.dataset.paginationLayoutRevision =
                 String(layoutRevision);
@@ -5969,7 +6128,9 @@
                 error instanceof Error ? error.message : String(error);
             throw error;
         } finally {
+            restoreDisplay?.();
             restoreFormattingSelectionFromMarkers(formattingSelectionToken);
+            restoreLiveCaretMarker(liveCaret);
             structuralMutationGuardUntil = Math.max(
                 structuralMutationGuardUntil,
                 Date.now() + 5000
@@ -6044,6 +6205,143 @@
         };
     }
 
+    // 20261201: uses the engine's own pageOverflows() (printable bottom =
+    // paper bottom minus bottom padding). An earlier helper of the same name
+    // shadowed it and let content run into the bottom margin.
+    function documentHasPageOverflow() {
+        return Array.from(document.querySelectorAll(PAGE_SELECTOR)).some(pageOverflows);
+    }
+
+    function activeEditablePageOverflows() {
+        const active = activeDocumentEditable();
+        return pageOverflows(active?.closest?.(PAGE_SELECTOR));
+    }
+
+    // At most 6 forced overflow passes in 10s: an unsplittable block that
+    // stays overflowing must not turn into a pagination loop.
+    function allowForcedOverflowRun() {
+        const now = Date.now();
+        forcedOverflowRuns = forcedOverflowRuns.filter((time) => now - time < 10000);
+        if (forcedOverflowRuns.length >= 6) return false;
+        forcedOverflowRuns.push(now);
+        return true;
+    }
+
+    // Only passes that leave a page overflowing count against the cap.
+    function runForcedOverflowPagination() {
+        return Promise.resolve(paginateDocument("live-overflow"))
+            .then(() => {
+                if (!documentHasPageOverflow()) forcedOverflowRuns.pop();
+            })
+            .catch(() => {});
+    }
+
+    function forcedOverflowCooldown() {
+        const now = Date.now();
+        forcedOverflowRuns = forcedOverflowRuns.filter((time) => now - time < 10000);
+        return forcedOverflowRuns.length >= 6 ? 10000 - (now - forcedOverflowRuns[0]) : 0;
+    }
+
+    function scheduleGuardRetry() {
+        if (guardRetryTimer) return;
+        const wait = Math.max(
+            Math.max(0, structuralMutationGuardUntil - Date.now()),
+            forcedOverflowCooldown()
+        ) + 60;
+        guardRetryTimer = window.setTimeout(() => {
+            guardRetryTimer = 0;
+            if (reflowing || isPrintLayoutActive()) return scheduleGuardRetry();
+            if (Date.now() < structuralMutationGuardUntil) return scheduleGuardRetry();
+            if (!documentHasPageOverflow()) return;
+            if (activeDocumentEditable()) {
+                scheduleLiveOverflowPagination();
+                return;
+            }
+            if (allowForcedOverflowRun()) runForcedOverflowPagination();
+            else scheduleGuardRetry();
+        }, wait);
+    }
+
+    function scheduleLiveOverflowPagination(delay = 650) {
+        window.clearTimeout(liveOverflowTimer);
+        liveOverflowTimer = window.setTimeout(() => {
+            liveOverflowTimer = 0;
+            if (imeComposing || reflowing || isPrintLayoutActive()) {
+                scheduleLiveOverflowPagination(delay);
+                return;
+            }
+            if (!activeEditablePageOverflows()) return;
+            if (isLongDocument()) {
+                // Long document: a full pass takes seconds. Let the page grow
+                // and paginate once the user leaves the text (blur).
+                growActivePage();
+                return;
+            }
+            paginateDocument("live-overflow");
+        }, delay);
+    }
+
+    function growActivePage() {
+        const page = activeDocumentEditable()?.closest?.(PAGE_SELECTOR);
+        if (!page || page.classList.contains(GROWING_PAGE_CLASS)) return;
+        page.classList.add(GROWING_PAGE_CLASS);
+        setStatus("长文档 · 离开正文后统一分页");
+    }
+
+    const LIVE_CARET_ATTRIBUTE = "data-editor-live-caret";
+
+    // Collapsed carets are not kept by the formatting markers. A hidden marker
+    // keeps the typing position while overflowing content moves to a new page.
+    function insertLiveCaretMarker() {
+        const selection = window.getSelection();
+        if (!selection?.rangeCount) return null;
+        const range = selection.getRangeAt(0);
+        if (!range.collapsed || !editableRootForNode(range.startContainer)) return null;
+        const marker = document.createElement("span");
+        marker.setAttribute(LIVE_CARET_ATTRIBUTE, "1");
+        marker.setAttribute("contenteditable", "false");
+        marker.style.cssText = "display:inline;width:0;height:0;overflow:hidden;";
+        range.insertNode(marker);
+        return { marker, scrollY: window.scrollY, top: marker.getBoundingClientRect().top };
+    }
+
+    function restoreLiveCaretMarker(saved) {
+        const markers = Array.from(document.querySelectorAll(`[${LIVE_CARET_ATTRIBUTE}]`));
+        if (!saved) {
+            markers.forEach((marker) => marker.remove());
+            return;
+        }
+        const marker = saved.marker?.isConnected ? saved.marker : markers[0];
+        if (!marker) return;
+        const editable = editableRootForNode(marker);
+        const parent = marker.parentNode;
+        const range = document.createRange();
+        range.setStartBefore(marker);
+        range.collapse(true);
+        const rect = marker.getBoundingClientRect();
+        markers.forEach((element) => element.remove());
+        parent?.normalize?.();
+        if (!editable) return;
+        if (document.activeElement !== editable) editable.focus({ preventScroll: true });
+        const selection = window.getSelection();
+        // Re-resolve the collapsed position after normalize() merged text nodes.
+        let restored = range;
+        if (!range.startContainer?.isConnected) {
+            restored = document.createRange();
+            restored.selectNodeContents(editable);
+            restored.collapse(false);
+        }
+        selection?.removeAllRanges();
+        selection?.addRange(restored);
+        savedEditableRange = null;
+        // Keep the typing line at the same screen position: scroll by exactly
+        // the distance the caret travelled (e.g. onto the next page).
+        const travelled = rect.top - saved.top;
+        if (Math.abs(travelled) > 1 && (rect.top || rect.bottom)) {
+            window.scrollBy(0, travelled);
+        }
+    }
+
     function schedulePagination(reason = "input", delay = 240) {
         if (isPrintLayoutActive()) return;
         lastReason = reason;
@@ -6066,9 +6364,22 @@
             Date.now() < structuralMutationGuardUntil &&
             ["mutation", "resize", "recalculate", "image"].includes(reason)
         ) {
+            // Explicit legacy recalculatePages() calls (SIPOC add row/step,
+            // module insert) must not be swallowed while content is clipped.
+            if (reason === "recalculate" && documentHasPageOverflow() && allowForcedOverflowRun()) {
+                window.clearTimeout(reflowTimer);
+                reflowTimer = window.setTimeout(() => {
+                    runForcedOverflowPagination();
+                }, isLongDocument() ? Math.max(delay, 1200) : delay);
+                return;
+            }
+            scheduleGuardRetry();
             return;
         }
         if (structuralReason) {
+            // Long document: coalesce bursts (e.g. several "add row" clicks)
+            // into one pass after the user pauses.
+            if (isLongDocument()) delay = Math.max(delay, 1200);
             structuralMutationGuardUntil = Date.now() + 500;
             window.clearTimeout(reflowTimer);
             window.clearTimeout(structuralReflowTimer);
@@ -6081,6 +6392,12 @@
         window.clearTimeout(reflowTimer);
         if (reason === "input") {
             setStatus("编辑中 · 离开段落后分页");
+            if (isLongDocument()) {
+                const page = activeDocumentEditable()?.closest?.(PAGE_SELECTOR);
+                if (page && !page.classList.contains(GROWING_PAGE_CLASS) && page.scrollHeight > page.clientHeight + 1) growActivePage();
+                return;
+            }
+            scheduleLiveOverflowPagination();
             return;
         }
         reflowTimer = window.setTimeout(() => {
@@ -6521,7 +6838,7 @@
         if (commentPanelRect) {
             toolbar.style.setProperty(
                 "max-width",
-                `${Math.max(160, viewportRight - viewportPadding * 2)}px`,
+                window.EditorGeometry.viewportPixels(Math.max(160, viewportRight - viewportPadding * 2)),
                 "important"
             );
         } else {
@@ -6558,19 +6875,19 @@
         const spaceBelow = Math.max(0, safeBottom - bounds.bottom);
         const placeAbove = spaceAbove >= toolbarRect.height + 8;
         toolbar.dataset.placement = placeAbove ? "top" : "bottom";
-        toolbar.style.left = `${left}px`;
+        toolbar.style.left = window.EditorGeometry.viewportPixels(left);
         if (placeAbove) {
-            toolbar.style.top = `${Math.min(
+            toolbar.style.top = window.EditorGeometry.viewportPixels(Math.min(
                 safeBottom,
                 Math.max(safeTop + toolbarRect.height, bounds.top - 8)
-            )}px`;
+            ));
         } else if (spaceBelow >= toolbarRect.height + 8) {
-            toolbar.style.top = `${Math.min(
+            toolbar.style.top = window.EditorGeometry.viewportPixels(Math.min(
                 safeBottom - toolbarRect.height,
                 Math.max(safeTop, bounds.bottom + 8)
-            )}px`;
+            ));
         } else {
-            toolbar.style.top = `${safeTop}px`;
+            toolbar.style.top = window.EditorGeometry.viewportPixels(safeTop);
         }
         syncFormattingControls();
     }
@@ -8651,86 +8968,97 @@
 
     function clearContextDockPosition() {
         if (!contextDock) return;
+        contextDockLayout = null;
         contextDock.style.removeProperty("left");
         contextDock.style.removeProperty("right");
         contextDock.style.removeProperty("top");
         contextDock.style.removeProperty("bottom");
         contextDock.style.removeProperty("width");
         contextDock.style.removeProperty("transform");
-        document.body.classList.remove("pagination-dock-rail");
-        document.body.style.removeProperty("--pagination-dock-shift");
+        if (document.body.classList.contains("pagination-dock-rail")) {
+            document.body.classList.remove("pagination-dock-rail");
+            document.body.style.removeProperty("--pagination-dock-shift");
+        }
     }
 
     function positionContextDock(anchor) {
         if (!contextDock || contextDock.hidden || !anchor?.isConnected) return;
         contextDock.__paginationAnchor = anchor;
-        clearContextDockPosition();
         const padding = 12;
-        const gap = 12;
         const commentPanelRect = openCommentPanelRect();
         const viewportRight = commentPanelRect
             ? Math.max(padding * 2 + 188, commentPanelRect.left)
             : innerWidth;
         if (viewportRight <= 980) {
+            const right = Math.max(padding, innerWidth - viewportRight + padding);
+            if (contextDockLayout?.bottomRight === right) return;
+            clearContextDockPosition();
             contextDock.style.left = `${padding}px`;
-            contextDock.style.right = `${
-                Math.max(padding, innerWidth - viewportRight + padding)
-            }px`;
+            contextDock.style.right = `${right}px`;
             contextDock.style.top = "auto";
             contextDock.style.bottom = `${padding}px`;
             contextDock.style.width = "auto";
             contextDock.style.transform = "none";
+            contextDockLayout = { bottomRight: right };
             return;
         }
 
-        contextDock.style.left = "0";
+        const page = anchor.closest(PAGE_SELECTOR);
+        const reference = page || anchor;
+        const bounds = reference.getBoundingClientRect();
+        const dockRect = contextDock.getBoundingClientRect();
+        // Compare the paper where it is actually displayed, including its rail
+        // offset. A vertical scroll leaves these horizontal bounds unchanged.
+        if (
+            contextDockLayout?.reference !== reference ||
+            contextDockLayout.left !== bounds.left || contextDockLayout.right !== bounds.right ||
+            contextDockLayout.viewportRight !== viewportRight || contextDockLayout.width !== dockRect.width
+        ) {
+            positionContextDockHorizontally(reference, page, viewportRight, padding);
+        }
+
+        const ribbonBottom = officeRibbon?.getBoundingClientRect().bottom || padding;
+        const top = Math.round(Math.max(
+            ribbonBottom + 8,
+            Math.min(
+                innerHeight - contextDock.getBoundingClientRect().height - padding,
+                anchor.getBoundingClientRect().top - 8
+            )
+        ));
+        if (contextDock.style.top !== window.EditorGeometry.viewportPixels(top)) contextDock.style.top = window.EditorGeometry.viewportPixels(top);
+    }
+
+    function positionContextDockHorizontally(reference, page, viewportRight, padding) {
+        // Only a geometry change requires measuring the paper without the rail.
+        clearContextDockPosition();
         contextDock.style.right = "auto";
-        contextDock.style.top = "0";
         contextDock.style.bottom = "auto";
         contextDock.style.transform = "none";
-        const rect = contextDock.getBoundingClientRect();
-        const pageRect = anchor.closest?.(PAGE_SELECTOR)?.getBoundingClientRect();
-        const anchorRect = anchor.getBoundingClientRect();
-        const ribbonBottom =
-            officeRibbon?.getBoundingClientRect().bottom || padding;
-        let left = Math.max(
-            padding,
-            Math.min(
-                viewportRight - rect.width - padding,
-                anchorRect.right + gap
-            )
-        );
+        const width = contextDock.getBoundingClientRect().width;
+        const bounds = reference.getBoundingClientRect();
+        const gap = 12;
+        let left = Math.max(padding, Math.min(viewportRight - width - padding, bounds.right + gap));
+        let placed = bounds;
 
-        if (pageRect) {
-            const rightSpace = viewportRight - pageRect.right;
-            const leftSpace = pageRect.left;
-            if (rightSpace >= rect.width + gap + padding) {
-                left = pageRect.right + gap;
-            } else if (leftSpace >= rect.width + gap + padding) {
-                left = pageRect.left - rect.width - gap;
+        if (page) {
+            if (viewportRight - bounds.right >= width + gap + padding) {
+                left = bounds.right + gap;
+            } else if (bounds.left >= width + gap + padding) {
+                left = bounds.left - width - gap;
             } else {
-                left = Math.max(
-                    padding,
-                    viewportRight - rect.width - padding
-                );
-                const shift = Math.max(0, pageRect.right + gap - left);
+                left = Math.max(padding, viewportRight - width - padding);
+                const shift = Math.max(0, bounds.right + gap - left);
                 document.body.classList.add("pagination-dock-rail");
                 document.body.style.setProperty(
                     "--pagination-dock-shift",
-                    `${Math.ceil(shift)}px`
+                    window.EditorGeometry.viewportPixels(Math.ceil(shift))
                 );
+                placed = reference.getBoundingClientRect();
             }
         }
 
-        const top = Math.max(
-            ribbonBottom + 8,
-            Math.min(
-                innerHeight - rect.height - padding,
-                anchorRect.top - 8
-            )
-        );
-        contextDock.style.left = `${Math.round(left)}px`;
-        contextDock.style.top = `${Math.round(top)}px`;
+        contextDock.style.left = window.EditorGeometry.viewportPixels(Math.round(left));
+        contextDockLayout = { reference, left: placed.left, right: placed.right, viewportRight, width };
     }
 
     function installCommentPanelToolSync() {
@@ -9544,8 +9872,8 @@
         let top = anchorRect.bottom + gap;
         if (top > maximumTop) top = anchorRect.top - rect.height - gap;
         top = Math.min(maximumTop, Math.max(minimumTop, top));
-        popover.style.left = `${Math.round(left)}px`;
-        popover.style.top = `${Math.round(top)}px`;
+        popover.style.left = window.EditorGeometry.viewportPixels(Math.round(left));
+        popover.style.top = window.EditorGeometry.viewportPixels(Math.round(top));
     }
 
     function hideBatchRowPopover() {
@@ -10207,6 +10535,24 @@
         ["Arial", 'Arial, sans-serif'],
     ]);
 
+    const relaxedFontName = "PingFang Relaxed SC";
+    const defaultDocumentFont = 'var(--file-platform-font-prefix,) "SimSun", "宋体", serif';
+
+    async function enableInstalledWindowsFont() {
+        if (document.documentElement.dataset.platformOs !== "windows") return;
+        try {
+            // A family absent from the FontFaceSet can still pass fonts.check().
+            await new FontFace(relaxedFontName, 'local("PingFangRelaxedSC-Regular"), local("PingFang Relaxed SC Regular")').load();
+        } catch {
+            return;
+        }
+        OFFICE_FONT_STACKS.set(relaxedFontName, defaultDocumentFont);
+        for (const select of document.querySelectorAll('[data-office-select="fontName"], [data-mini-select="fontName"]')) {
+            select.add(new Option("开苹方", relaxedFontName), select.options[1]);
+        }
+        syncFormattingControls();
+    }
+
     function officeChoiceOptions(choices, showDetails = false) {
         return choices
             .map(([value, label, details]) => {
@@ -10471,7 +10817,9 @@
                 : document.createElement("span");
             if (!canReuseParent && parent) {
                 const current = getComputedStyle(parent);
-                wrapper.style.fontFamily = current.fontFamily;
+                // A size-only edit must not persist a Windows display preference into a shared file.
+                wrapper.style.fontFamily = current.fontFamily.startsWith('"' + relaxedFontName + '",')
+                    ? "inherit" : current.fontFamily;
                 wrapper.style.fontSize = current.fontSize;
             }
             if (command === "fontName") {
@@ -10670,6 +11018,7 @@
 
     function normalizeOfficeFontFamily(value) {
         const font = String(value || "").toLowerCase();
+        if (OFFICE_FONT_STACKS.has(relaxedFontName) && font.startsWith('"' + relaxedFontName.toLowerCase() + '"')) return relaxedFontName;
         if (/simsun|宋体|songti/.test(font)) return "SimSun";
         if (/simhei|黑体/.test(font)) return "SimHei";
         if (/microsoft yahei|微软雅黑/.test(font)) return "Microsoft YaHei";
@@ -11012,11 +11361,14 @@
     }
 
     function compactOfficeRibbonMarkup(state) {
+        const scrollButton = (direction, label) =>
+            `<button type="button" class="office-scroll-control" data-tool-scroll="${direction}" aria-label="${label}" title="${label}" aria-controls="office-commandbar-tools" hidden>${officeIcon("arrow-left")}</button>`;
         return `
             <div class="office-commandbar">
                 <span id="branch-indicator" hidden aria-hidden="true">${escapeOfficeMarkup(state.branch)}</span>
                 <span class="office-pagination-state" data-pagination-status-host hidden aria-hidden="true"></span>
-                <div class="office-commandbar-tools" role="toolbar" aria-label="文档编辑工具">
+                ${scrollButton("prev", "向左查看工具")}
+                <div id="office-commandbar-tools" class="office-commandbar-tools" role="toolbar" aria-label="文档编辑工具">
                     <div class="office-tool-group office-file-group" aria-label="文件与保存">
                         <div class="office-history-pair" role="group" aria-label="撤销与重做">
                             <button type="button" id="undo-btn" class="office-command-icon" data-office-action="undo" title="撤销 (Ctrl+Z)" aria-label="撤销">${officeIcon("undo")}<span id="undo-count"></span></button>
@@ -11121,6 +11473,7 @@
                         <button type="button" class="office-command-button office-command-labeled" data-office-sipoc-command="sipoc-new-step" data-office-preserve-selection>${officeIcon("module")}<span>STEP</span></button>
                     </div>
                 </div>
+                ${scrollButton("next", "向右查看工具")}
             </div>`;
     }
 
@@ -11242,7 +11595,10 @@
             formula: () => window.openFormulaDialog?.(),
             "comment-add": () => window.showCommentInputPopup?.(),
             "comment-panel": () => window.toggleAnnotationMode?.(),
-            "comment-list": () => window.openCommentPanel?.(),
+            // 20261201: the toolbar button toggles the margin comments (no panel header any more).
+            "comment-list": () => (document.getElementById("comment-panel")?.classList.contains("open")
+                ? window.closeCommentPanel?.()
+                : window.openCommentPanel?.()),
             ai: () => window.openAiAssist?.(),
             "align-top": () => window.setVerticalAlign?.("top"),
             "align-middle": () => window.setVerticalAlign?.("middle"),
@@ -11620,6 +11976,55 @@
         );
     }
 
+    function installRibbonScrolling(ribbon) {
+        const strip = ribbon.querySelector(".office-commandbar-tools");
+        const bar = strip.parentElement;
+        const previous = bar.querySelector('[data-tool-scroll="prev"]');
+        const next = bar.querySelector('[data-tool-scroll="next"]');
+
+        function updateButtons() {
+            // Compare against the full row, independent of whether arrows currently take space.
+            const style = getComputedStyle(bar);
+            const available = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const overflow = strip.scrollWidth > available + 1;
+            previous.hidden = next.hidden = !overflow;
+            previous.setAttribute("aria-disabled", String(strip.scrollLeft <= 1));
+            next.setAttribute("aria-disabled", String(strip.scrollLeft >= strip.scrollWidth - strip.clientWidth - 1));
+        }
+
+        for (const button of [previous, next]) {
+            // Pointer navigation should leave a text or table selection in the document.
+            button.addEventListener("mousedown", event => event.preventDefault());
+            button.addEventListener("click", () => {
+                if (button.getAttribute("aria-disabled") === "true") return;
+                // Keep the seam wider than the widest command, including long select labels.
+                const overlap = Math.max(...Array.from(strip.querySelectorAll("button, select, label"), item => item.offsetWidth));
+                const step = Math.max(1, strip.clientWidth - overlap - 2);
+                strip.scrollLeft += button === previous ? -step : step;
+                updateButtons();
+            });
+        }
+        strip.addEventListener("focusin", event => {
+            const control = event.target.closest("label") || event.target;
+            const bounds = strip.getBoundingClientRect();
+            const box = control.getBoundingClientRect();
+            const offset = box.left < bounds.left ? box.left - bounds.left : Math.max(0, box.right - bounds.right);
+            if (offset && bounds.width) strip.scrollLeft += offset * strip.clientWidth / bounds.width;
+        });
+        strip.addEventListener("scroll", updateButtons, { passive: true });
+        strip.addEventListener("wheel", event => {
+            if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+            const before = strip.scrollLeft;
+            strip.scrollLeft += event.deltaY;
+            if (strip.scrollLeft !== before) event.preventDefault();
+        }, { passive: false });
+        // Groups also resize when contextual tools appear or a web font finishes loading.
+        const observer = new ResizeObserver(updateButtons);
+        observer.observe(bar);
+        for (const group of strip.children) observer.observe(group);
+        updateButtons();
+    }
+
     function installOfficeRibbon() {
         const ribbon = document.querySelector(".top-ribbon");
         if (!ribbon || ribbon.dataset.officeRibbon === VERSION) return;
@@ -11710,16 +12115,7 @@
         const module = ribbon.querySelector("#insert-module-type");
         if (access) access.value = state.accessValue;
         if (module) module.value = state.moduleValue;
-        const toolStrip = ribbon.querySelector(".office-commandbar-tools");
-        toolStrip?.addEventListener(
-            "wheel",
-            (event) => {
-                if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-                toolStrip.scrollLeft += event.deltaY;
-                event.preventDefault();
-            },
-            { passive: false }
-        );
+        installRibbonScrolling(ribbon);
 
         ribbon.addEventListener("mousedown", (event) => {
             const select = event.target.closest("[data-office-select]");
@@ -11819,6 +12215,7 @@
         });
         closeOfficeMenus();
         installOfficeMiniToolbar();
+        enableInstalledWindowsFont();
         document.dispatchEvent(new CustomEvent("editor-toolbar-ready"));
     }
 
@@ -12215,22 +12612,22 @@
             }
         });
 
+        let dockScrollFrame = 0;
         document.addEventListener(
             "scroll",
-            () => {
-                const anchor =
-                    activeMatrixCell ||
-                    activeTableCell ||
-                    activeSipocCell ||
-                    activeSectionTitle ||
-                    activeContextBlock;
-                if (anchor && !contextDock?.hidden) {
-                    window.requestAnimationFrame(() =>
-                        positionContextDock(anchor)
+            (event) => {
+                if (contextDock.hidden || dockScrollFrame ||
+                    (event.target !== document && event.target.id !== "document-wrapper")) return;
+                dockScrollFrame = window.requestAnimationFrame(() => {
+                    dockScrollFrame = 0;
+                    if (contextDock.hidden) return;
+                    positionContextDock(
+                        activeMatrixCell || activeTableCell || activeSipocCell ||
+                        activeSectionTitle || activeContextBlock || contextDock.__paginationAnchor
                     );
-                }
+                });
             },
-            { passive: true }
+            { capture: true, passive: true }
         );
         window.addEventListener("resize", () => {
             const anchor =
@@ -12296,9 +12693,11 @@
     }
 
     function hideEditorContextMenu() {
-        if (contextMenu) contextMenu.hidden = true;
-        document.body.classList.remove("pagination-menu-rail");
-        document.body.style.removeProperty("--pagination-menu-shift");
+        if (contextMenu && !contextMenu.hidden) contextMenu.hidden = true;
+        if (document.body.classList.contains("pagination-menu-rail")) {
+            document.body.classList.remove("pagination-menu-rail");
+            document.body.style.removeProperty("--pagination-menu-shift");
+        }
     }
 
     function setEditorContextMenuMode(mode) {
@@ -12341,7 +12740,7 @@
                 );
                 document.body.style.setProperty(
                     "--pagination-menu-shift",
-                    `${shift}px`
+                    window.EditorGeometry.viewportPixels(shift)
                 );
             }
         }
@@ -12349,8 +12748,8 @@
             ribbonBottom + 8,
             Math.min(innerHeight - rect.height - padding, clientY)
         );
-        contextMenu.style.left = `${left}px`;
-        contextMenu.style.top = `${top}px`;
+        contextMenu.style.left = window.EditorGeometry.viewportPixels(left);
+        contextMenu.style.top = window.EditorGeometry.viewportPixels(top);
     }
 
     function runEditorContextMenuCommand(command) {
@@ -12561,12 +12960,151 @@
         }
     }
 
+    // ---- 20261130 table paste fix helpers ----------------------------------
+    function clipboardCellPlainText(cell) {
+        const holder = document.createElement("template");
+        holder.innerHTML = String(cell?.innerHTML || "")
+            .replace(/<br\b[^>]*>/gi, "\n")
+            .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n");
+        return String(holder.content.textContent || "")
+            .replace(/\u00a0/g, " ")
+            .replace(/[ \t]*\n[ \t]*/g, "\n")
+            .replace(/\n{2,}/g, "\n")
+            .trim();
+    }
+
+    function isHiddenClipboardNode(node) {
+        const style = String(node?.getAttribute?.("style") || "").replace(/\s+/g, "").toLowerCase();
+        return style.includes("display:none") || style.includes("visibility:hidden");
+    }
+
+    // Expand a clipboard table into a rectangular text grid. Merged cells
+    // keep their text in the top-left slot; Excel hidden rows/cells are skipped.
+    function clipboardTableTextGrid(table) {
+        const grid = [];
+        let outRow = 0;
+        Array.from(table?.rows || []).forEach((row) => {
+            if (isHiddenClipboardNode(row)) return;
+            grid[outRow] = grid[outRow] || [];
+            let column = 0;
+            Array.from(row.cells).forEach((cell) => {
+                if (isHiddenClipboardNode(cell)) return;
+                while (grid[outRow][column] !== undefined) column += 1;
+                const text = clipboardCellPlainText(cell);
+                const rowSpan = Math.max(1, Number(cell.rowSpan) || 1);
+                const colSpan = Math.max(1, Number(cell.colSpan) || 1);
+                for (let dr = 0; dr < rowSpan; dr += 1) {
+                    grid[outRow + dr] = grid[outRow + dr] || [];
+                    for (let dc = 0; dc < colSpan; dc += 1) {
+                        grid[outRow + dr][column + dc] = dr || dc ? "" : text;
+                    }
+                }
+                column += colSpan;
+            });
+            outRow += 1;
+        });
+        const width = Math.max(0, ...grid.map((values) => values.length));
+        return grid
+            .filter(Boolean)
+            .map((values) => Array.from({ length: width }, (_, index) => values[index] ?? ""));
+    }
+
+    function contentTableCellFor(target) {
+        const cell = target?.closest?.("td, th");
+        if (!cell || !cell.closest("#document-wrapper")) return null;
+        const table = cell.closest("table");
+        if (!table || table.classList.contains("print-table")) return null;
+        return cell.isContentEditable ? cell : null;
+    }
+
+    function placeCaretInside(element) {
+        const selection = window.getSelection();
+        const current = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        if (current && element.contains(current.startContainer)) return;
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        range.collapse(false);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+    }
+
+    function insertPlainClipboardText(target, text) {
+        const editable = target?.isContentEditable
+            ? target.closest("[contenteditable='true']") || target
+            : null;
+        if (!editable) return false;
+        if (document.activeElement !== editable) editable.focus({ preventScroll: true });
+        placeCaretInside(target.closest("td, th") || editable);
+        if (document.execCommand("insertText", false, text)) return true;
+        const selection = window.getSelection();
+        if (!selection?.rangeCount) return false;
+        const range = selection.getRangeAt(0);
+        range.deleteContents();
+        const node = document.createTextNode(text);
+        range.insertNode(node);
+        range.setStartAfter(node);
+        range.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(range);
+        editable.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    }
+
+    function setClipboardCellText(cell, text) {
+        const nodes = [];
+        String(text || "").split("\n").forEach((line, index) => {
+            if (index) nodes.push(document.createElement("br"));
+            if (line) nodes.push(document.createTextNode(line));
+        });
+        if (!nodes.length) nodes.push(document.createElement("br"));
+        cell.replaceChildren(...nodes);
+    }
+
+    // Excel-like paste: fill the existing table from the current cell
+    // instead of creating a second table next to it.
+    function fillTableFromClipboardGrid(startCell, grid) {
+        const table = startCell.closest("table");
+        const rows = Array.from(table.rows);
+        const firstRow = rows.indexOf(startCell.parentElement);
+        const firstColumn = startCell.cellIndex;
+        if (firstRow < 0 || firstColumn < 0) return { filled: 0, skipped: 0 };
+        let filled = 0;
+        let skipped = 0;
+        grid.forEach((values, rowOffset) => {
+            const row = rows[firstRow + rowOffset];
+            values.forEach((value, columnOffset) => {
+                const cell = row?.cells[firstColumn + columnOffset];
+                if (!cell || !cell.isContentEditable) {
+                    if (String(value).trim()) skipped += 1;
+                    return;
+                }
+                setClipboardCellText(cell, value);
+                filled += 1;
+            });
+        });
+        return { filled, skipped };
+    }
+    // ------------------------------------------------------------------------
+
     function sanitizedClipboardCellHtml(sourceCell, useTableTemplate = false) {
         // Keep the source detached throughout sanitization, including URL-bearing elements.
         const container = document.createElement("template");
         container.innerHTML = sourceCell?.innerHTML || "<br>";
         const content = container.content;
         content.querySelectorAll("script,style,iframe,object,embed,form,input,button,textarea,select,link,meta,svg,math,template,noscript").forEach(node => node.remove());
+        // 20261130: nested tables are flattened to readable text. Keep cell
+        // boundaries (spaces) and row boundaries (<br>) instead of "A1B1".
+        Array.from(content.querySelectorAll("table")).reverse().forEach((nested) => {
+            const fragment = document.createDocumentFragment();
+            Array.from(nested.rows).forEach((row, index) => {
+                if (index) fragment.appendChild(document.createElement("br"));
+                const values = Array.from(row.cells)
+                    .map((cell) => clipboardCellPlainText(cell).replace(/\s+/g, " ").trim())
+                    .filter(Boolean);
+                fragment.appendChild(document.createTextNode(values.join("  ")));
+            });
+            nested.replaceWith(fragment);
+        });
         const allowed = new Set(["BR","B","STRONG","I","EM","U","S","STRIKE","SPAN","P","DIV","UL","OL","LI","SUB","SUP","FONT"]);
         for (const node of content.querySelectorAll("*")) {
             if (!allowed.has(node.tagName)) {
@@ -12707,6 +13245,13 @@
             if (!delimiter || pos === input.length) break;
         }
         if (!rows.length || rows[0].length < 2 || rows.some(row => row.length !== rows[0].length)) return null;
+        // 20261130: a single tabbed line, or text indented with leading tabs
+        // (an empty first column), is ordinary text rather than a table.
+        if (rows.length < 2) return null;
+        const emptyColumn = rows[0].some((_, column) =>
+            rows.every((values) => !String(values[column] || "").trim())
+        );
+        if (emptyColumn) return null;
         const table = document.createElement("table");
         const tbody = document.createElement("tbody");
         rows.forEach((values) => {
@@ -12923,12 +13468,58 @@
                 }
                 if (!sourceTables.length) return;
 
+                // ---- 20261130 table paste fix ----
+                const contentCell = contentTableCellFor(target);
+                const plainOnlyTarget = !contentCell && target.closest(
+                    "#page-cover, .page-header, .header-doc-no, .cover-meta-value, h1, h2, h3, h4"
+                );
+                const grids = mixed ? null : sourceTables.map(clipboardTableTextGrid);
+                const singleGrid = grids && grids.length === 1 ? grids[0] : null;
+                const singleValue =
+                    singleGrid && singleGrid.length === 1 && singleGrid[0].length === 1;
+                if (singleValue || plainOnlyTarget) {
+                    // One copied spreadsheet cell, or a field that cannot hold
+                    // a table (cover, header, headings): paste text in place.
+                    let plain = singleValue
+                        ? singleGrid[0][0]
+                        : (grids || sourceTables.map(clipboardTableTextGrid))
+                            .map((grid) => grid.map((values) => values.filter(Boolean).join(" ")).join("\n"))
+                            .join("\n");
+                    if (plainOnlyTarget) plain = plain.replace(/\s*\n\s*/g, " ").trim();
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    if (!insertPlainClipboardText(target, plain)) {
+                        window.showToast?.("当前位置不能粘贴内容");
+                    }
+                    return;
+                }
+                if (contentCell && singleGrid) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    window.pushUndo?.();
+                    exitTableCellEditing();
+                    const result = fillTableFromClipboardGrid(contentCell, singleGrid);
+                    window.normalizeTableCellPrintFills?.(contentCell.closest("table"));
+                    activeTableCell = contentCell;
+                    logicalSelectionAnchor = contentCell;
+                    activateTableContext(contentCell);
+                    window.showToast?.(
+                        result.skipped
+                            ? `已填入 ${result.filled} 个单元格，${result.skipped} 个超出表格范围未粘贴，请先插入行或列`
+                            : `已填入 ${result.filled} 个单元格`
+                    );
+                    schedulePagination("table-clipboard", 40);
+                    return;
+                }
+                // ---- end 20261130 ----
+
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 window.pushUndo?.();
                 exitTableCellEditing();
                 const insertion = atTextSelection ? null : clipboardInsertionPoint(target);
-                if (!atTextSelection && !insertion.area) {
+                if (!atTextSelection && (!insertion.area || !insertion.area.isConnected)) {
+                    if (insertion?.block && !insertion.block.isConnected) insertion.block.remove();
                     window.showToast?.("当前区域不能插入表格");
                     return;
                 }
@@ -13742,6 +14333,33 @@
             if (activeUnifiedFormattingCommand) return;
             schedulePagination("input", 320);
         });
+        // Never move DOM nodes while an IME (Chinese input) is composing.
+        wrapper.addEventListener("compositionstart", () => {
+            imeComposing = true;
+        });
+        wrapper.addEventListener("compositionend", () => {
+            imeComposing = false;
+            scheduleLiveOverflowPagination();
+        });
+        // A clipped page must never be scrolled internally by the browser
+        // (caret in the clipped area, scrollIntoView). Reset it if it happens.
+        wrapper.addEventListener(
+            "scroll",
+            (event) => {
+                const page = event.target;
+                if (!(page instanceof Element) || !page.matches(PAGE_SELECTOR)) return;
+                if (page.scrollTop || page.scrollLeft) {
+                    page.scrollTop = 0;
+                    page.scrollLeft = 0;
+                    scheduleLiveOverflowPagination(120);
+                }
+            },
+            true
+        );
+        // Manual scrolling cancels a pending structural viewport restore.
+        ["wheel", "touchmove"].forEach((type) =>
+            window.addEventListener(type, () => cancelStructuralViewportRestore(), { passive: true })
+        );
         wrapper.addEventListener("focusout", (event) => {
             if (event.relatedTarget?.closest?.(EDITOR_CONTROL_SELECTOR)) return;
             window.requestAnimationFrame(() => {

@@ -1,0 +1,180 @@
+/* Activity rail of the document workbench. The file inspector occupies the same grid cell. */
+#workbenchSide {
+  gap: 16px;
+  padding: 22px clamp(14px, 1.45vw, 24px);
+  border-left: 1px solid var(--dcc-line, #edf1f6);
+  border-radius: 0;
+  background: #fff;
+  box-shadow: none;
+}
+
+.wb-activity-heading,
+.wb-trend > header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#workbenchSide .wb-activity-heading h2,
+#workbenchSide .wb-trend h3 {
+  margin: 0;
+  color: var(--dcc-ink, #22324a);
+  line-height: 1.4;
+}
+#workbenchSide .wb-activity-heading h2 { font-size: 18px; font-weight: 650; }
+#workbenchSide .wb-trend h3 { font-size: 13px; font-weight: 600; }
+
+.wb-activity-heading time,
+#workbenchTrendRange {
+  flex: none;
+  color: #65758b;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-trend {
+  min-width: 0;
+  flex: none;
+  padding: 13px 12px 10px;
+  border-radius: 12px;
+  background: #f4f8fd;
+}
+.wb-trend-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.wb-trend-day {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.wb-trend-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  align-self: stretch;
+  height: 38px;
+  border-bottom: 1px solid #cfdeee;
+}
+.wb-trend-track > span {
+  width: 65%;
+  max-width: 18px;
+  height: var(--height);
+  background: #87bdef;
+  border-radius: 4px 4px 0 0;
+}
+.wb-trend-day.is-today .wb-trend-track > span { background: #3a8bd6; }
+.wb-trend-value { order: -1; color: #426488; font-size: 11px; }
+.wb-trend-dayname { color: #596b81; font-size: 11px; white-space: nowrap; }
+.wb-trend-day.is-today .wb-trend-dayname { color: #256aa6; }
+.wb-trend-state {
+  display: grid;
+  place-items: center;
+  min-height: 74px;
+  color: var(--dcc-ink-2, #56647a);
+  font-size: 12px;
+}
+
+#workbenchSide .wb-side-tabs { flex: none; gap: 4px; margin: 0; }
+#workbenchSide .wb-side-tabs button { padding-inline: 11px; }
+#workbenchSide :is(.wb-todo-list, .wb-feed-list) { margin-top: -8px; }
+#workbenchSide [hidden] { display: none; }
+#workbenchSide .wb-todo-item { padding: 10px 6px; border-radius: 8px; }
+#workbenchSide .wb-todo-go {
+  opacity: 1;
+  color: #246aa9;
+  background: #e5f1fd;
+}
+#workbenchSide .wb-todo-item:is(:hover, :focus-visible) .wb-todo-go { color: #fff; background: #246aa9; }
+#workbenchSide .wb-feed-item button { padding: 9px 3px; gap: 5px; }
+#workbenchSide .wb-feed-item:not(:last-child)::after { left: 12px; pointer-events: none; }
+#workbenchSide .wb-feed-copy { gap: 4px; }
+#workbenchSide .wb-feed-copy strong { color: #31475f; font-weight: 500; }
+#workbenchSide .wb-feed-copy small { color: #65758b; font-size: 11.5px; }
+.wb-feed-meta { display: flex; align-items: center; gap: 6px; color: #65758b; }
+.wb-feed-meta time { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.wb-feed-verb { padding: 1px 5px; border-radius: 5px; font-size: 10.5px; }
+.wb-feed-item.submitted .wb-feed-verb { background: #fff0de; color: #99530e; }
+.wb-feed-item.returned .wb-feed-verb { background: #fde7ed; color: #9f365a; }
+.wb-feed-item.approved .wb-feed-verb { background: #dcf4ed; color: #247261; }
+#workbenchSide .wb-side-more { color: #246aa9; }
+@media (max-width: 760px) {
+  #workbenchSide {
+    max-height: 580px;
+    margin: 0;
+    padding: 16px;
+    border: 1px solid var(--dcc-line, #edf1f6);
+    border-radius: 16px;
+  }
+  #workbenchSide :is(.wb-feed-list, .wb-todo-list) { max-height: 320px; }
+}
+
+
+/* The label stays visible while the status buttons can scroll on narrow screens. */
+.wb-list-bar {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--dcc-ink-2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.wb-list-heading {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-inline-end: 10px;
+}
+#workbenchProgressTitle {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.wb-list-scope {
+  color: #62748a;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-list-scope:empty { display: none; }
+#workbenchListFilters {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+#workbenchListFilters button {
+  flex: none;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: transparent;
+  color: var(--dcc-ink-2);
+  font: inherit;
+  white-space: nowrap;
+}
+#workbenchListFilters button:hover { color: var(--dcc-sky-deep); }
+#workbenchListFilters button[aria-pressed="true"] {
+  color: #205f9f;
+  background: #deedfb;
+}
+#workbenchListFilters button:focus-visible { outline: 2px solid var(--dcc-sky-deep); outline-offset: -2px; }
+#portalWorkbenchHome .desk-records-bar .desk-record-tabs { margin-inline-start: auto; }
+@media (max-width: 760px) {
+  .wb-list-heading { margin-inline-end: 6px; }
+  #workbenchListFilters button { padding-inline: 7px; }
+}

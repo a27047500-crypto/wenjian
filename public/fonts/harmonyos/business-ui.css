@@ -1,0 +1,18 @@
+/* Application UI only. Keep document printing and icon glyphs independent.
+   The layer wins over existing unlayered component and login !important rules. */
+@layer business-typography {
+  @media screen {
+    html,
+    body,
+    body :where(*):not(svg, svg *, .iconfont, .material-icons, [class*="material-symbols"], .fa, .fas, .far, .fab),
+    svg text,
+    svg tspan {
+      font-family: "HarmonyOS Sans Platform UI", sans-serif !important;
+    }
+    input::placeholder,
+    textarea::placeholder,
+    input::file-selector-button {
+      font-family: "HarmonyOS Sans Platform UI", sans-serif !important;
+    }
+  }
+}

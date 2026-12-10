@@ -1,4 +1,4 @@
-@import url("./editor-pagination-v2.css?v=20260730-31");
+@import url("./editor-pagination-v2.css?v=7f49a73168f5a86e08c0");
 
 /* 20260924-table-integrity-v1: an inactive formatter must not cover table cells. */
 #rt-toolbar.opacity-0:not(.v32-comment-toolbar-active),
@@ -38,9 +38,10 @@ body.v32-table-selecting * {
 body.pagination-v32-ready
     .office-file-group
     > .office-file-primary {
-    border-color: #d3494e !important;
+    /* 20261201: Apple system blue replaces the former red primaries. */
+    border-color: #007aff !important;
     color: #ffffff !important;
-    background: #d3494e !important;
+    background: #007aff !important;
 }
 
 body.pagination-v32-ready
@@ -49,9 +50,16 @@ body.pagination-v32-ready
 body.pagination-v32-ready
     .office-file-group
     > .office-file-primary:focus-visible {
-    border-color: #bd343a !important;
+    border-color: #0071eb !important;
     color: #ffffff !important;
-    background: #bd343a !important;
+    background: #0071eb !important;
+}
+
+body.pagination-v32-ready
+    .office-file-group
+    > .office-file-primary:active {
+    border-color: #0062cc !important;
+    background: #0062cc !important;
 }
 
 #v32-orientation-tools .top-ribbon-btn.active {
@@ -76,6 +84,7 @@ body.pagination-v32-ready .a4-page {
         var(--pagination-page-padding-bottom) !important;
     box-sizing: border-box !important;
     overflow: hidden;
+    overflow: clip; /* 20261130: clipped pages must not scroll internally */
 }
 
 body.pagination-v32-ready .a4-page-landscape {
@@ -87,6 +96,7 @@ body.pagination-v32-ready .a4-page-landscape {
         var(--pagination-landscape-padding-x) !important;
     box-sizing: border-box !important;
     overflow: hidden;
+    overflow: clip; /* 20261130: clipped pages must not scroll internally */
 }
 
 body.pagination-v32-ready #page-cover {
@@ -236,7 +246,7 @@ body.pagination-v32-ready .pagination-overflow {
     border-radius: 4px;
     color: #1d4ed8;
     background: #eff6ff;
-    font: 600 10px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+    font: 600 10px/1.4 var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
     pointer-events: none;
 }
 
@@ -250,7 +260,7 @@ body.pagination-v32-ready .pagination-overflow {
     color: #991b1b;
     background: #fee2e2;
     content: "存在无法自动拆分的超长内容";
-    font: 600 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+    font: 600 11px/1.4 var(--file-platform-font-prefix,) -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
 }
 
 body.pagination-v32-ready
@@ -556,7 +566,7 @@ body.pagination-v32-ready
     body.pagination-v32-ready
         #page-cover
         > div:first-child
-        [contenteditable="true"] {
+        :is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         margin: -2px -4px !important;
         padding: 2px 4px !important;
     }
@@ -564,7 +574,7 @@ body.pagination-v32-ready
     body.pagination-v32-ready
         #page-cover
         .cover-hero-bg
-        > .text-xs[contenteditable="true"] {
+        > .text-xs:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         margin: -2px -4px 16px !important;
         padding: 2px 4px !important;
     }
@@ -572,7 +582,7 @@ body.pagination-v32-ready
     body.pagination-v32-ready
         #page-cover
         .cover-hero-bg
-        h1[contenteditable="true"] {
+        h1:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         margin: 0 !important;
         padding: 2px 4px !important;
     }
@@ -580,7 +590,7 @@ body.pagination-v32-ready
     body.pagination-v32-ready
         #page-cover
         .cover-hero-bg
-        > .text-base[contenteditable="true"] {
+        > .text-base:is([contenteditable="true"], [data-editor-original-contenteditable="true"]) {
         margin: -2px -4px !important;
         padding: 2px 4px !important;
     }
@@ -608,6 +618,10 @@ body.pagination-v32-ready
 @media screen {
     body.pagination-v32-ready #document-wrapper {
         zoom: var(--editor-document-zoom, 1);
+    }
+
+    body.pagination-v32-ready #document-wrapper[data-print-scale-measurement] {
+        zoom: calc(1 / var(--platform-view-scale, 1));
     }
 
     body.pagination-v32-ready .office-ribbon,
@@ -683,3 +697,42 @@ body[data-clipboard-resize-cursor="col"] #document-wrapper table:is(.clipboard-e
     cursor: col-resize !important;
 }
 
+/* 20261201: on screen a page never hides its last line. Display zoom (and
+   Windows font hinting) can wrap a paragraph one line longer than at the print
+   scale used for pagination; that line now shows in the gap below the sheet
+   instead of being cut off. Horizontal overflow stays clipped and the page is
+   still not a scroll container. Print keeps its own rules. */
+@media screen {
+    body.pagination-v32-ready #document-wrapper > :is(.a4-page, .a4-page-landscape) {
+        overflow-x: clip !important;
+        overflow-y: visible !important;
+    }
+}
+
+/* 20261201: lay document text out with unhinted, linearly scaled glyph
+   advances, so the on-screen (0.8) layout matches the print-scale layout that
+   pagination measures. Windows otherwise hints SimSun differently per pixel
+   size and narrow table cells wrap an extra line on screen. */
+body.pagination-v32-ready #document-wrapper {
+    text-rendering: geometricPrecision;
+}
+
+/* 20261201 long-document mode: while typing, an overflowing page grows instead
+   of triggering a multi-second full repagination; the next pass (on leaving
+   the text) removes the class before measuring. Screen only. */
+@media screen {
+    body.pagination-v32-ready #document-wrapper > :is(.a4-page, .a4-page-landscape).pagination-page-growing {
+        height: auto !important;
+        max-height: none !important;
+        min-height: var(--pagination-page-height) !important;
+    }
+    body.pagination-v32-ready #document-wrapper > .a4-page-landscape.pagination-page-growing {
+        min-height: var(--pagination-landscape-height) !important;
+    }
+}
+
+/* 20261202 Cover: the company name at the top left is bold by default
+   (existing files carry font-normal in their saved markup). */
+#document-wrapper #page-cover .page-header + div > div:first-child {
+    font-weight: 700;
+}

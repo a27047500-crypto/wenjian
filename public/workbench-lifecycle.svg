@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" fill="none" stroke="#3b4d68" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <title>文件流转工作室</title>
+  <desc>编制人起草，体系工程师审核盖章，各部门在 OA 会签。体系工程师确认后，正式文件从发件盘送出。</desc>
+  <style>
+    .paper { fill: #fff }
+    .ice { fill: #e5f1fd } .mint { fill: #e1f3ec } .pink { fill: #fae1e6 }
+    .pale { fill: #edf1f6 } .peach { fill: #ffebcf } .blue { stroke: #3a8bd6 }
+    .rule { stroke: #bdcbdc } .ink { stroke: #5898d2 } .ok { stroke: #36a889 }
+    .red { stroke: #d76e77 }
+    .robot-hand { transform-origin: 78px 67px; animation: write 1.5s ease-in-out infinite }
+    .ink-line { stroke-dasharray: 1; animation: ink 7.6s ease-in-out infinite }
+    .lens { animation: inspect 7.6s ease-in-out infinite }
+    .tick { stroke-dasharray: 1; animation: tick 7.6s ease-in-out infinite }
+    .stamp { animation: press 7.6s ease-in-out infinite }
+    .imprint { animation: imprint 7.6s ease-in-out infinite }
+    .letter { transform-origin: 29px 46px; animation: send 7.6s ease-in-out infinite }
+    .wide-office {display:none}
+    @media (min-aspect-ratio: 8/1) {.wide-office {display:inline}}
+    .printed-copy {animation: print 7.6s ease-in-out infinite}
+    @keyframes print {0%,47%,100% {transform:translateY(3px)} 61%,85% {transform:translateY(-3px)}}
+    .signature { stroke-dasharray: 1; animation: sign 7.6s ease-in-out infinite }
+    .signature.second { animation-delay: .4s }
+    @keyframes sign { 0%,51% {stroke-dashoffset:1} 67%,96% {stroke-dashoffset:0} 100% {stroke-dashoffset:1} }
+    @keyframes write { 0%,100% {transform:rotate(-1deg)} 32% {transform:rotate(3deg)} 65% {transform:rotate(.6deg)} }
+    @keyframes ink { 0%,3% {stroke-dashoffset:1} 23%,90% {stroke-dashoffset:0;opacity:1} 100% {stroke-dashoffset:0;opacity:0} }
+    @keyframes inspect { 0%,18%,100% {transform:translate(0,0)} 30% {transform:translate(3px,-3px)} 39%,76% {transform:translate(5px,1px)} }
+    @keyframes tick { 0%,24% {stroke-dashoffset:1} 37%,100% {stroke-dashoffset:0} }
+    @keyframes press { 0%,42%,62%,100% {transform:translateY(0)} 51%,54% {transform:translateY(9px)} }
+    @keyframes imprint { 0%,50% {opacity:.12} 54%,90% {opacity:1} 100% {opacity:.12} }
+    @keyframes send { 0%,55% {opacity:0;transform:translate(0,0) rotate(-17deg)} 61% {opacity:1} 72% {opacity:1;transform:translate(25px,-16px) rotate(-8deg)} 81% {opacity:1;transform:translate(47px,-24px) rotate(6deg)} 89%,100% {opacity:0;transform:translate(58px,-18px) rotate(12deg)} }
+
+    :root:has(#still:target) * {animation:none!important}
+    :root:has(#still:target) .letter {transform:translate(42px,-27px) rotate(-5deg)}
+    @media (prefers-reduced-motion:reduce) {
+      * {animation:none!important}
+      .letter {transform:translate(42px,-27px) rotate(-5deg)}
+    }
+  </style>
+  <view id="still"/>
+  <defs>
+    <linearGradient id="edge">
+      <stop stop-color="#bfcede" stop-opacity="0"/><stop offset=".05" stop-color="#91a7bd"/>
+      <stop offset=".95" stop-color="#91a7bd"/><stop offset="1" stop-color="#bfcede" stop-opacity="0"/>
+    </linearGradient>
+    <g id="document">
+      <path class="paper" d="M2 1h24l9 9v34H2z"/>
+      <path class="ice" d="M26 1v9h9"/>
+      <path class="ink" d="M8 12h11"/><path class="rule" d="M8 20h20M8 26h15"/>
+    </g>
+    <g id="envelope">
+      <rect class="paper" width="22" height="15" rx="2"/>
+      <path class="blue" d="m1.5 2 9.5 7 9.5-7"/>
+    </g>
+  </defs>
+
+  <!-- One continuous work surface for the writing desk, proofing equipment and post tray. -->
+  <rect x="1%" y="88.5%" width="98%" height="4.5%" rx="2" fill="#e1eaf3" stroke="none"/>
+  <rect x="0" y="88.1%" width="100%" height="1.6%" fill="url(#edge)" stroke="none"/>
+  <rect x="1%" y="93%" width="98%" height="1.5%" fill="url(#edge)" stroke="none"/>
+
+  <svg x="1%" y="1%" width="31%" height="87.6%" viewBox="0 0 205 88" preserveAspectRatio="xMidYMax meet">
+    <title>编制</title>
+    <!-- An anglepoise lamp frames the author's open spread. -->
+    <path class="pale" d="M4 87q0-4 4-4h15q4 0 4 4z"/>
+    <path d="m15 82-8-34 22-23 12 2"/><circle class="paper" cx="8" cy="48" r="3.5"/>
+    <path class="ice" d="M35 28q4-10 12-5l9 9-22 6z"/><path class="peach" d="M40 37q3 8 9-2"/>
+    <path class="rule" d="m47 48 2 4m7-13 4 2"/>
+    <!-- Face, shoulder, wrist and pencil share one connected drawing. -->
+    <path d="M71 39v-6"/><circle cx="71" cy="31" r="2.8" fill="#f59bb1" stroke="none"/>
+    <rect class="ice blue" x="57" y="39" width="30" height="38" rx="8"/>
+    <rect class="paper blue" x="61" y="43" width="22" height="15" rx="4.5"/>
+    <path d="M68 48v2m9-2v2m-8 3q3 2 6-1M63 64h9m-9 5h6"/>
+    <path d="m62 77-1 10h-5m23-10 2 10h4M57 60q-9 1-10 13"/>
+    <path class="paper" d="m89 81 21-4q8-.5 14 2 9-3 20-1l8 6-24-1q-5-1-8 1-10-3-19-1l-12 1z"/>
+    <path class="rule" d="m124 79-3 4m-15-3 7-.5"/>
+    <g class="robot-hand">
+      <path d="M81 65q9 2 15 9l11-1"/><path class="peach" d="m104 76 6-12 2 1-5 12-3 2z"/>
+    </g>
+    <path class="ink ink-line" pathLength="1" d="M109 79q3-1 5-1l4 1"/>
+    <rect class="paper" x="109" y="22" width="48" height="34" rx="4"/>
+    <path class="ink" d="M117 32h22m-22 6h30"/><path class="rule" d="M117 45h14"/>
+    <path class="pale" d="M127 56v5h12v-5m-19 7h25"/>
+    <g transform="translate(163 57) rotate(-8) scale(.56)"><use href="#document"/></g>
+    <path class="ice" d="M156 75h30l-3 11h-24z"/><path class="rule" d="M164 81h11"/>
+    <path class="rule" d="M190 85h8"/>
+  </svg>
+
+  <svg x="32%" y=".5%" width="35%" height="88.1%" viewBox="0 0 213 94" preserveAspectRatio="xMidYMax meet">
+    <title>审核和批准</title>
+    <!-- Tilted proof board, inspection lens and hinged approval press. -->
+    <path class="pale" d="M15 88h70l5 5H7z"/>
+    <g transform="rotate(-5 46 57)">
+      <rect class="ice" x="17" y="13" width="59" height="73" rx="5"/>
+      <rect class="paper" x="22" y="19" width="49" height="61" rx="2"/>
+      <rect class="pale" x="34" y="10" width="25" height="8" rx="3"/>
+      <path class="ink" d="M29 30h16"/><path class="rule" d="M30 38h29m-16 12h17m-17 11h19"/>
+      <rect class="mint" x="29" y="45" width="8" height="8" rx="2"/><rect class="paper" x="29" y="56" width="8" height="8" rx="2"/>
+      <path class="ok tick" pathLength="1" d="m30 49 2 2 5-6"/>
+    </g>
+    <g class="lens">
+      <path class="ice" d="m65 69 3-4 15 12-3 4z"/>
+      <circle cx="59" cy="60" r="12" fill="#eff9fb" fill-opacity=".85"/>
+      <path class="ok" d="m54 60 4 4 7-9"/><path class="rule" d="M52 55q2-4 6-4"/>
+    </g>
+    <path class="paper" d="m92 72 12-4h27l-9 6H91zM88 78h33l6-4m-36 5v3h30l6-4"/>
+    <path class="ice" d="M90 84h43l-4 8H93z"/>
+    <path class="pale" d="M141 84h49q5 0 7 7v2h-60v-2z"/>
+    <path class="paper" d="m145 83 22-5 22 2-18 6z"/>
+    <path class="ok imprint" d="M160 81q5-3 10 0-5 3-10 0z"/>
+    <path class="ice" d="M181 80V32q0-5-5-5h-23v8h20v45z"/>
+    <path class="peach" d="m154 27 27-12q3-2 5 1l1 3-29 13z"/>
+    <path d="M162 35v13"/><g class="stamp">
+      <path class="paper" d="M157 46h10v11l7 6v4h-24v-4l7-6z"/>
+      <path class="pink" d="M149 67h26v4h-26z"/>
+    </g>
+    <path class="rule" d="M108 32h12m-6-6 13 .1"/>
+  </svg>
+
+  <svg x="67%" y=".5%" width="32%" height="88.1%" viewBox="0 0 210 92" preserveAspectRatio="xMidYMax meet">
+    <title>OA 文件会签与正式发行</title>
+    <g aria-label="会签单">
+      <path class="pale" d="M43 76v10h22V76m-33 12h45"/>
+      <rect class="ice" x="4" y="24" width="94" height="53" rx="5"/>
+      <rect class="paper" x="9" y="29" width="84" height="42" rx="2"/>
+      <circle class="ice" cx="23" cy="42" r="3"/><path class="blue" d="M17 49q6-6 12 0"/>
+      <circle class="mint" cx="23" cy="59" r="3"/><path class="ok" d="M17 66q6-6 12 0"/>
+      <path class="rule" d="M35 49h47m-47 17h47"/>
+      <path class="ink signature" pathLength="1" d="M37 45q8-13 9-8t-3 8q11-10 12-4t8-2l9 2"/>
+      <path class="ok signature second" pathLength="1" d="M37 62q6-1 10-9 3-3 1 5t9 0l5 2 13-3"/>
+    </g>
+    <path class="rule" d="M104 48q12-12 24-10" stroke-dasharray="2 4"/>
+    <use href="#document" transform="translate(147 44) rotate(-8) scale(.84)"/>
+    <path class="ok" d="m158 70 4 3 8-10"/>
+    <path class="ice" d="M127 72h15l7 8h28l7-8h17l-6 18h-62z"/>
+    <path class="rule" d="M140 85h46"/>
+    <g transform="translate(105 6)">
+      <g class="letter"><use href="#envelope" x="25" y="43"/></g>
+    </g>
+    <path class="paper blue" d="m159 21 26-5-10 17-5-8z"/>
+    <path class="blue" d="m170 25 15-9"/>
+  </svg>
+
+  <!-- Only the wider desk has space for the reference shelf and output printer. -->
+  <g class="wide-office">
+    <svg x="27.8%" width="9.6%" y="9%" height="79.5%" viewBox="0 0 72 73" preserveAspectRatio="xMidYMax meet">
+      <title>参考资料</title>
+      <path d="M19 54V34"/><path class="mint" d="M19 46Q8 44 5 32q13 1 14 14zm0-7q1-13 13-18-1 15-13 18z"/>
+      <path class="peach" d="M8 53h22l-4 19H12z"/>
+      <rect class="ice" x="37" y="47" width="7" height="25" rx="1.4"/>
+      <rect class="paper" x="44" y="45" width="8" height="27" rx="1.3"/>
+      <path class="mint" d="m53 52 6-2 7 20-6 2z"/>
+      <path class="rule" d="M39 53h3m4-2h4"/>
+    </svg>
+    <svg x="60.3%" width="10.5%" y="7%" height="81.5%" viewBox="0 0 77 76" preserveAspectRatio="xMidYMax meet">
+      <title>准备会签文件</title>
+      <g class="printed-copy">
+        <use href="#document" transform="translate(22 13) scale(.83)"/>
+        <path class="ok" d="m32 40 3 3 7-9"/>
+      </g>
+      <rect class="ice" x="8" y="42" width="59" height="22" rx="5"/>
+      <path d="M15 48h36"/><circle cx="59" cy="50" r="2" fill="#87d6c0" stroke="none"/>
+      <rect class="paper" x="14" y="60" width="47" height="14" rx="3"/>
+      <path d="M22 65h30"/><path class="ice" d="M23 65h27l-4 8H18z"/><path class="rule" d="M24 69h17"/>
+    </svg>
+  </g>
+</svg>

@@ -1,12 +1,13 @@
 (function () {
     'use strict';
-    const VERSION = '20261016-print-stability-v1';
+    const VERSION = '20261201-print-strokes-v1';
     const TABLES = 'table.editable-table, table.premium-matrix, table.sipoc-table';
     const NS = 'http://www.w3.org/2000/svg';
     // One filled vector path avoids PDF readers' per-stroke pixel-width adjustment.
     // Coordinates retain the fractional width; there is no CSS border rounding.
     const WIDTH = 4 / 3; // True 1pt vectors, shared by horizontal, vertical and outer edges.
-    const COLOR = '#cbd5e1';
+    // 20261201: a medium gray that stays visible on paper and at 100% PDF zoom.
+    const COLOR = '#8c95a3';
     const ATTRIBUTE = 'data-pdf-grid-table';
     const ARTIFACT = 'data-pdf-grid-artifact';
     const changed = [];
@@ -220,15 +221,17 @@
                 svg.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
                 svg.style.cssText = `position:absolute!important;left:0!important;top:0!important;width:${bounds.width}px!important;height:${bounds.height}px!important;overflow:visible!important;pointer-events:none!important;z-index:100!important;`;
                 const path = document.createElementNS(NS, 'path');
-                path.setAttribute('d', tables.flatMap(item => item.segments).map(([x1, y1, x2, y2]) => {
-                    const half = WIDTH / 2;
-                    const left = x1 - half, top = y1 - half;
-                    const right = x2 + half, bottom = y2 + half;
-                    return `M${left} ${top}H${right}V${bottom}H${left}Z`;
-                }).join(' '));
-                path.setAttribute('fill', COLOR);
-                path.setAttribute('fill-rule', 'nonzero');
-                path.setAttribute('stroke', 'none');
+                // 20261201: real strokes instead of thin filled rectangles. PDF
+                // readers apply stroke adjustment to strokes, so every grid line
+                // renders with the same width at any viewer zoom; fractional
+                // filled rectangles rendered as 1px or 2px (or almost vanished)
+                // depending on where they fell on the pixel grid.
+                path.setAttribute('d', tables.flatMap(item => item.segments).map(([x1, y1, x2, y2]) =>
+                    `M${x1} ${y1}L${x2} ${y2}`).join(' '));
+                path.setAttribute('fill', 'none');
+                path.setAttribute('stroke', COLOR);
+                path.setAttribute('stroke-width', String(WIDTH));
+                path.setAttribute('stroke-linecap', 'square');
                 path.setAttribute('data-grid-width', String(WIDTH));
                 svg.append(path);
                 page.append(svg);

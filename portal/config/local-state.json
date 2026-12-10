@@ -1,0 +1,35 @@
+{
+  "mode": "local-safe",
+  "me": {
+    "id": "local-reviewer",
+    "displayName": "本地验收账号",
+    "department": "质量管理",
+    "roles": ["employee", "manager", "business_admin", "portal_admin"]
+  },
+  "attention": {
+    "overdue": null,
+    "dueToday": null,
+    "pendingApproval": null,
+    "pendingVerification": null
+  },
+  "health": [
+    {"appKey":"dcc","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"pending"},
+    {"appKey":"qsa","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"pending"},
+    {"appKey":"ysp","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"pending"},
+    {"appKey":"ccc","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"pending"},
+    {"appKey":"qms","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"ready"},
+    {"appKey":"cal","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"ready"},
+    {"appKey":"legal","metrics":{"total":null,"pending":null,"risk":null,"completed":null},"status":"ready"}
+  ],
+  "tasks": [
+    {"id":"qms-work","appKey":"qms","title":"责任确认、纠正措施、审批与独立验证","meta":"案件待办与流程节点","state":"ready","url":"/qms/?portal=portal-v2#/tasks"},
+    {"id":"qsa-work","appKey":"qsa","title":"审核计划、现场审核、整改与独立验证","meta":"按供应商、审核和整改任务聚合","state":"pending","url":"/qsa/"},
+    {"id":"ysp-work","appKey":"ysp","title":"项目任务、资料缺口、审核日程与问题闭环","meta":"条款、证据、任务和问题","state":"pending","url":"/ysp/"},
+    {"id":"ccc-work","appKey":"ccc","title":"证书临期、监督计划、费用风险与项目里程碑","meta":"预算项目和证书维护","state":"pending","url":"/ccc/"},
+    {"id":"cal-work","appKey":"cal","title":"超期、30 日内到期、送检与证书归档","meta":"设备台账、校准计划和送检任务","state":"ready","url":"/cal/#/alerts"},
+    {"id":"legal-work","appKey":"legal","title":"来源核验、适用判定、评价、整改与变更评估","meta":"正式核验数据进入合规结论","state":"ready","url":"/legal/#/obligations"}
+  ],
+  "notifications": [
+    {"id":"local-mode","title":"当前为本地安全验收模式","body":"业务数量将在只读接口接入后实时显示。","read":false,"url":"#/about"}
+  ]
+}

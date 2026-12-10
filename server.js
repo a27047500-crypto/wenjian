@@ -15,6 +15,8 @@ const PUBLIC_DIR = path.join(ROOT, "public");
 const TEMPLATE_DIR = path.join(ROOT, "templates");
 const DOCX_TEMPLATE1_FILE = path.join(TEMPLATE_DIR, "template1.docx");
 const DATA_ROOT = path.resolve(process.env.DATA_ROOT || path.join(ROOT, "data"));
+const { createAvatarHandler } = require("./account-avatar.cjs");
+const { createSopGuideHandler } = require("./platform-sop-guide");
 const DOCUMENTS_DIR = path.join(DATA_ROOT, "documents");
 const HISTORY_DIR = path.join(DATA_ROOT, "history");
 const METADATA_DIR = path.join(DATA_ROOT, "metadata");
@@ -64,20 +66,20 @@ const MAX_EDITOR_DRAFT_HTML_SIZE = Number(process.env.MAX_EDITOR_DRAFT_HTML_SIZE
 const PASSWORD_PBKDF2_ITERATIONS = Number(process.env.PASSWORD_PBKDF2_ITERATIONS || 210000);
 const PASSWORD_PBKDF2_KEYLEN = 32;
 const PASSWORD_PBKDF2_DIGEST = "sha256";
-const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || process.env.DEFAULT_ADMIN_PASSWORD || "Admin@123";
+const INITIAL_ADMIN_PASSWORD = process.env.INITIAL_ADMIN_PASSWORD || process.env.DEFAULT_ADMIN_PASSWORD || "";
 const INITIAL_DEPARTMENT_PASSWORD = process.env.INITIAL_DEPARTMENT_PASSWORD || "";
-const DEFAULT_DEPT_PASSWORD_PREFIX = process.env.DEFAULT_DEPT_PASSWORD_PREFIX || "Dept";
 const BUILTIN_INITIAL_PASSWORDS =
   !process.env.INITIAL_ADMIN_PASSWORD &&
   !process.env.DEFAULT_ADMIN_PASSWORD &&
-  !process.env.INITIAL_DEPARTMENT_PASSWORD &&
-  !process.env.DEFAULT_DEPT_PASSWORD_PREFIX;
+  !process.env.INITIAL_DEPARTMENT_PASSWORD;
 const LOGIN_ATTEMPT_WINDOW_MS = Number(process.env.LOGIN_ATTEMPT_WINDOW_MS || 15 * 60 * 1000);
 const LOGIN_MAX_ATTEMPTS = Number(process.env.LOGIN_MAX_ATTEMPTS || 10);
 const LOGIN_BLOCK_MS = Number(process.env.LOGIN_BLOCK_MS || 15 * 60 * 1000);
 const VALID_AI_MODELS = ["deepseek-chat", "deepseek-reasoner"];
 
-const WORKFLOW_STATUSES = ["draft", "submitted", "returned", "approved"];
+const WORKFLOW_STATUSES = ["draft", "submitted", "returned", "approved", "countersigning", "issued"];
+const FROZEN_WORKFLOW_STATUSES = ["countersigning", "issued"];
+const APPROVED_WORKFLOW_STATUSES = ["approved", ...FROZEN_WORKFLOW_STATUSES];
 const ACCESS_LEVELS = ["private", "team", "company"];
 const OFFICE_DOCX_TEMPLATE_KEY = "office-docx";
 const TEMPLATE_KEYS = ["standard-sipoc", "core-fixed", "fully-flexible", "default", "procurement", "quality", OFFICE_DOCX_TEMPLATE_KEY];
@@ -112,6 +114,8 @@ const MIME_TYPES = {
   ".webp": "image/webp",
   ".ico": "image/x-icon",
   ".txt": "text/plain; charset=utf-8",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 };
 
@@ -305,6 +309,9 @@ function todayAiUsageByDept(dept) {
 }
 
 function createDefaultUsers() {
+  if (!INITIAL_ADMIN_PASSWORD || !INITIAL_DEPARTMENT_PASSWORD) {
+    throw new Error("Set INITIAL_ADMIN_PASSWORD and INITIAL_DEPARTMENT_PASSWORD to provision initial accounts.");
+  }
   const admin = {
     username: "admin",
     displayName: "System Admin",
@@ -321,7 +328,7 @@ function createDefaultUsers() {
       displayName: `${department} Officer`,
       role: "editor",
       department,
-      passwordHash: hashPassword(INITIAL_DEPARTMENT_PASSWORD || `${DEFAULT_DEPT_PASSWORD_PREFIX}${no}@123`),
+      passwordHash: hashPassword(INITIAL_DEPARTMENT_PASSWORD),
       passwordChangeRequired: BUILTIN_INITIAL_PASSWORDS,
     };
   });
@@ -349,8 +356,8 @@ function ensureUsersFile() {
   }
 }
 
-function readUsers() {
-  ensureUsersFile();
+function readUsers({ readOnly = false } = {}) {
+  if (!readOnly) ensureUsersFile();
   try {
     return JSON.parse(fs.readFileSync(USERS_FILE, "utf8"))
       .map(normalizeUserRecord)
@@ -1591,7 +1598,7 @@ ${imageRels}
   ]);
 }
 
-function readZipEntryBuffer(zipBuffer, entryName) {
+function readZipEntryBuffer(zipBuffer, entryName, maxOutputLength) {
   if (!Buffer.isBuffer(zipBuffer)) return null;
   let eocdOffset = -1;
   const minOffset = Math.max(0, zipBuffer.length - 65558);
@@ -1623,9 +1630,10 @@ function readZipEntryBuffer(zipBuffer, entryName) {
       const localNameLength = zipBuffer.readUInt16LE(localHeaderOffset + 26);
       const localExtraLength = zipBuffer.readUInt16LE(localHeaderOffset + 28);
       const dataStart = localHeaderOffset + 30 + localNameLength + localExtraLength;
+      if (dataStart + compressedSize > zipBuffer.length) return null;
       const data = zipBuffer.slice(dataStart, dataStart + compressedSize);
-      if (method === 0) return data;
-      if (method === 8) return zlib.inflateRawSync(data);
+      if (method === 0) return maxOutputLength && data.length > maxOutputLength ? null : data;
+      if (method === 8) return zlib.inflateRawSync(data, maxOutputLength ? { maxOutputLength } : undefined);
       return null;
     }
 
@@ -1687,7 +1695,7 @@ function decodePortalHeader(req, name) {
   }
 }
 
-function getPortalUser(req, res) {
+function getPortalUser(req, res, options) {
   if (!PORTAL_TOKEN) {
     sendJson(res, 503, { error: "Portal integration is not configured" });
     return null;
@@ -1712,12 +1720,68 @@ function getPortalUser(req, res) {
     sendJson(res, 403, { error: "Portal user is not allowed to access DCC" });
     return null;
   }
-  const user = readUsers().find((item) => item.username === userId);
+  const user = readUsers(options).find((item) => item.username === userId);
   if (!user) {
     sendJson(res, 403, { error: "Portal user is not mapped to a DCC account" });
     return null;
   }
   return publicUser(user);
+}
+
+// Only the authenticated Portal process may read or rename its mapped administrator.
+async function handlePortalSelfProfile(req, res) {
+  if (req.method !== "GET" && req.method !== "PUT") return sendJson(res, 405, { error: "Method not allowed" });
+  const peer = req.socket.remoteAddress;
+  if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(peer)) {
+    return sendJson(res, 403, { error: "Forbidden" });
+  }
+  let profileKey;
+  try {
+    profileKey = fs.readFileSync(process.env.WENJIAN_PORTAL_PROFILE_KEY_FILE || "/etc/wenjian-portal/self-profile.key", "utf8").trim();
+  } catch (_) {
+    return sendJson(res, 503, { error: "Profile service is not configured" });
+  }
+  if (profileKey.length < 32 || safeSecretEqual(PORTAL_TOKEN, profileKey)) {
+    return sendJson(res, 503, { error: "Profile service is not configured" });
+  }
+  if (!safeSecretEqual(profileKey, req.headers["x-portal-profile-key"])
+      || req.headers["x-portal-apps"] !== "dcc" || req.headers["x-portal-roles"] !== "portal_admin") {
+    return sendJson(res, 403, { error: "Forbidden" });
+  }
+  const username = decodePortalHeader(req, "x-portal-user-id");
+  if (!username || username.length > 128) return sendJson(res, 403, { error: "Forbidden" });
+  let displayName;
+  if (req.method === "PUT") {
+    let body;
+    try {
+      body = JSON.parse((await readBody(req, 2048)).toString("utf8"));
+    } catch (_) {
+      return sendJson(res, 400, { error: "Invalid profile update" });
+    }
+    if (!body || Object.keys(body).length !== 1 || typeof body.displayName !== "string"
+        || /[\u0000-\u001f\u007f]/.test(body.displayName)) {
+      return sendJson(res, 400, { error: "Invalid profile update" });
+    }
+    displayName = body.displayName.trim();
+    if (!displayName || displayName.length > 64) return sendJson(res, 400, { error: "Invalid display name" });
+  }
+
+  // Re-read after the request body so a concurrent role or account change wins.
+  // Preserve every other account field exactly as stored.
+  let users;
+  try { users = JSON.parse(fs.readFileSync(USERS_FILE, "utf8")); }
+  catch (_) { return sendJson(res, 503, { error: "User store unavailable" }); }
+  if (!Array.isArray(users)) return sendJson(res, 503, { error: "User store unavailable" });
+  const matches = users.filter(user => user?.username === username);
+  if (matches.length !== 1 || !isAdmin(matches[0]) || !matches[0].passwordHash) {
+    return sendJson(res, 403, { error: "Forbidden" });
+  }
+  const user = matches[0];
+  if (displayName !== undefined && user.displayName !== displayName) {
+    user.displayName = displayName;
+    writeJsonAtomic(USERS_FILE, users);
+  }
+  return sendJson(res, 200, { username, displayName: user.displayName || username });
 }
 
 function readOfficeTemplateBuffer() {
@@ -1928,6 +1992,56 @@ function writeDeptStoreToFile(deptName, deptData, user, options = {}) {
     updatedAt: now,
     updatedBy,
   };
+}
+
+// Names used by accounts, controlled files and per-department storage are stable keys.
+function boardNodeKeys(data) {
+  return new Set([...data.depts, ...Object.keys(data.deptOrg),
+    ...Object.values(data.deptOrg).map(node => node?.parent).filter(Boolean)]);
+}
+
+function boardNodeDeletionBlock(key, current, next) {
+  if (Object.values(next.deptOrg).some(node => node?.parent === key)) return "仍有直属下级，请先调整下级的上级组织。";
+  if (current.arch.some(module => module.dept === key) || current.plans.some(plan => plan.dept === key))
+    return "仍有业务模块或月度计划，请先转移或移除部门内容。";
+  if (readUsers().some(user => user.department === key)) return "仍有关联账号，请先在账号管理中调整部门归属。";
+  if (listEditorDrafts({ role: "admin" }).some(draft => draft.department === key)) return "仍有归属此部门的编辑草稿，请先调整草稿归属。";
+  if (listStoredDocuments({ role: "admin" }).some(doc => doc.department === key)) return "仍有归属此部门的文件，请先调整文件归属。";
+  if (Object.values(readAttachmentMeta()).some(file => file.bindings?.some(binding => binding.dept === key)))
+    return "仍有绑定此部门的附件，请先调整附件归属。";
+  return "";
+}
+
+function isBoardDisplayName(label) {
+  return typeof label === "string" && label === label.trim() && label.length > 0 && label.length <= 120 &&
+    !/[\x00-\x1f\x7f]/.test(label) && !Object.hasOwn(Object.prototype, label) && label !== "prototype";
+}
+
+function checkBoardStructureSave(previous, next) {
+  const nextKeys = boardNodeKeys(next);
+  const previousKeys = boardNodeKeys(previous);
+  const labels = new Map();
+  for (const key of nextKeys) {
+    const savedLabel = previous.deptOrg[key]?.displayName;
+    const incomingLabel = next.deptOrg[key]?.displayName;
+    if (!savedLabel && incomingLabel && (previousKeys.has(key) ||
+        !isBoardDisplayName(incomingLabel) || readUsers().some(user => user.department === incomingLabel && incomingLabel !== key)))
+      return "请在组织节点操作中修改名称。";
+    const label = savedLabel || incomingLabel || key;
+    if ((label !== key && nextKeys.has(label)) || labels.has(label))
+      return "组织名称与现有节点或部门标识重复。";
+    labels.set(label, key);
+    if (previous.deptOrg[key]?.displayName)
+      next.deptOrg[key] = { ...next.deptOrg[key], displayName: label };
+  }
+  if (new Set(next.depts).size !== next.depts.length) return "部门名称与已有部门的固定标识重复。";
+  for (const key of previousKeys) {
+    const lostBusiness = previous.depts.includes(key) && !next.depts.includes(key);
+    if (nextKeys.has(key) && !lostBusiness) continue;
+    const reason = boardNodeDeletionBlock(key, previous, nextKeys.has(key) ? next : previous);
+    if (reason) return reason;
+  }
+  return "";
 }
 
 function filterSpecialBoardDataForUser(store, user) {
@@ -4837,6 +4951,16 @@ function normalizeWorkflow(workflow = {}, fallbackUser = null) {
     reviewedBy: workflow.reviewedBy || "",
     reviewNote: workflow.reviewNote || "",
     returnedFrom: workflow.returnedFrom || "",
+    // Omit unset issuance fields on legacy documents to preserve their checksums.
+    ...(workflow.countersignedAt ? {
+      countersignedAt: workflow.countersignedAt, countersignedBy: workflow.countersignedBy || "",
+      countersignReference: workflow.countersignReference || "", countersignVersion: workflow.countersignVersion,
+      countersignSourceRevision: workflow.countersignSourceRevision, countersignSourceChecksum: workflow.countersignSourceChecksum,
+    } : {}),
+    ...(workflow.issuedAt ? {
+      issuedAt: workflow.issuedAt, issuedBy: workflow.issuedBy || "", issueReference: workflow.issueReference || "",
+      issuedVersion: workflow.issuedVersion, issueSourceRevision: workflow.issueSourceRevision, issueSourceChecksum: workflow.issueSourceChecksum,
+    } : {}),
     lastActionAt: workflow.lastActionAt || "",
     lastActionBy: workflow.lastActionBy || fallbackUser?.username || "",
   };
@@ -5260,18 +5384,10 @@ function canViewDocument(user, doc) {
 }
 
 function canEditDocument(user, rawDoc) {
-  if (!user) return false;
-  if (isAdmin(user)) return true;
-  if (isReadOnlyUser(user)) return false;
-
-  const doc = normalizeDocument(rawDoc);
-  if (doc.workflow.status === "submitted" || doc.workflow.status === "approved") return false;
-  if (doc.owner === user.username) return true;
-
-  const access = normalizeAccess(doc.access);
-  if (access.editors.includes(user.username)) return true;
-  if (access.level === "team" && user.role === "editor" && isSameDepartment(user, doc)) return true;
-  return false;
+  const status = normalizeWorkflow(rawDoc.workflow).status;
+  if (FROZEN_WORKFLOW_STATUSES.includes(status)) return false;
+  if (status === "approved") return isAdmin(user);
+  return canManageDocumentContent(user, rawDoc);
 }
 
 function canManageDocumentContent(user, rawDoc) {
@@ -5311,13 +5427,21 @@ function canReviewDocument(user, rawDoc) {
 function canReturnApprovedDocument(user, rawDoc) {
   if (!isAdmin(user)) return false;
   const doc = normalizeDocument(rawDoc);
-  return doc.workflow.status === "approved";
+  return ["approved", "countersigning"].includes(doc.workflow.status);
+}
+
+function canStartCountersign(user, doc) {
+  return doc.workflow?.status === "approved" && (isAdmin(user) || (user && !isReadOnlyUser(user) && doc.owner === user.username));
+}
+
+function canIssueDocument(user, doc) {
+  return isAdmin(user) && doc.workflow?.status === "countersigning";
 }
 
 function canStartDocumentRevision(user, rawDoc) {
   if (!user) return false;
   const doc = normalizeDocument(rawDoc);
-  if (doc.workflow.status !== "approved") return false;
+  if (doc.workflow.status !== "issued") return false;
   if (isOfficeDocxDocument(doc)) return false;
   return canViewDocument(user, doc) && canManageDocumentContent(user, doc);
 }
@@ -5327,7 +5451,7 @@ function toDocumentListItem(doc, currentUser, stat, ledgerStore = null) {
   const ledgerBinding = isAdmin(currentUser)
     ? buildDocumentLedgerBinding(doc, currentUser, ledgerStore)
     : {
-        eligible: normalizeWorkflow(doc?.workflow).status === "approved",
+        eligible: APPROVED_WORKFLOW_STATUSES.includes(normalizeWorkflow(doc?.workflow).status),
         canImport: false,
       };
   return {
@@ -5354,6 +5478,8 @@ function toDocumentListItem(doc, currentUser, stat, ledgerStore = null) {
     canSubmit: canSubmitDocument(currentUser, doc),
     canReview: canReviewDocument(currentUser, doc),
     canReturnApproved: canReturnApprovedDocument(currentUser, doc),
+    canStartCountersign: canStartCountersign(currentUser, doc),
+    canIssue: canIssueDocument(currentUser, doc),
     canStartRevision: canStartDocumentRevision(currentUser, doc),
     ledgerBinding,
   };
@@ -5404,6 +5530,11 @@ function warmDocMetaCache() {
       const raw = JSON.parse(fs.readFileSync(path.join(METADATA_DIR, f), "utf8"));
       if (raw && raw.id && raw.checksum) {
         docMetaCache.set(id, raw);
+        // Older indexes have valid permissions but may lack the original creation date.
+        if (!Object.hasOwn(raw, "createdAt")) {
+          const source = JSON.parse(fs.readFileSync(documentPath(id), "utf8"));
+          raw.createdAt = typeof source?.createdAt === "string" ? source.createdAt : "";
+        }
       } else {
         const fullDoc = normalizeDocument(JSON.parse(fs.readFileSync(documentPath(id), "utf8")));
         const meta = buildDocumentMeta(fullDoc);
@@ -5428,7 +5559,7 @@ function warmDocMetaCache() {
   console.log(`[Cache] Document metadata warmed: ${docMetaCache.size} entries`);
 }
 
-function listStoredDocuments(currentUser) {
+function listStoredDocuments(currentUser, { storedDatesOnly = false, readOnly = false } = {}) {
   let ledgerStore = null;
   if (isAdmin(currentUser)) {
     try {
@@ -5459,7 +5590,7 @@ function listStoredDocuments(currentUser) {
       const hasMeta = fs.existsSync(metaPath);
 
       if (!hasDoc) {
-        if (hasMeta) {
+        if (hasMeta && !readOnly) {
           try { fs.unlinkSync(metaPath); } catch (_) {}
         }
         return null;
@@ -5478,11 +5609,11 @@ function listStoredDocuments(currentUser) {
         if (!doc || !doc.revision || !doc.checksum) {
           doc = normalizeDocument(JSON.parse(fs.readFileSync(filePath, "utf8")));
           doc.checksum = doc.checksum || checksumJson(doc);
-          writeDocumentMeta(doc);
+          if (!readOnly) writeDocumentMeta(doc);
         }
 
         if (!canViewDocument(currentUser, doc)) return null;
-        return toDocumentListItem(doc, currentUser, fs.statSync(filePath), ledgerStore);
+        return toDocumentListItem(doc, currentUser, storedDatesOnly ? null : fs.statSync(filePath), ledgerStore);
       } catch (_) {
         return null;
       }
@@ -5591,7 +5722,7 @@ function writeDocumentSnapshot(doc, action = "save") {
   fs.writeFileSync(path.join(dir, fileName), JSON.stringify(doc, null, 2), "utf8");
 }
 
-function listDocumentVersions(id) {
+function listDocumentVersions(id, { activityStamp = false } = {}) {
   const dir = historyDir(id);
   if (!fs.existsSync(dir)) return [];
 
@@ -5607,12 +5738,16 @@ function listDocumentVersions(id) {
         version: match ? Number(match[1]) : 0,
         action: match ? match[2] : "save",
         createdAt: stat.mtime.toISOString(),
+        ...(activityStamp ? {
+          stamp: [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":"),
+          recordedAt: match?.[3]?.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z") || "",
+        } : {}),
       };
     })
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 }
 
-function readDocumentVersionSnapshot(id, fileName) {
+function readDocumentVersionSnapshot(id, fileName, { rawEvidence = false } = {}) {
   const dir = historyDir(id);
   if (!fs.existsSync(dir)) return null;
   const safeName = path.basename(String(fileName || "").trim());
@@ -5621,7 +5756,7 @@ function readDocumentVersionSnapshot(id, fileName) {
   if (!fullPath.startsWith(path.resolve(dir)) || !fs.existsSync(fullPath)) return null;
   try {
     const raw = JSON.parse(fs.readFileSync(fullPath, "utf8"));
-    return normalizeDocument(raw);
+    return rawEvidence ? raw : normalizeDocument(raw);
   } catch (_) {
     return null;
   }
@@ -5663,15 +5798,29 @@ function normalizePortalActivityDate(value) {
   const text = String(value || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
   const date = new Date(`${text}T00:00:00+08:00`);
-  return Number.isNaN(date.getTime()) ? "" : text;
+  return !Number.isNaN(date.getTime()) && portalActivityDateStamp(date) === text ? text : "";
 }
 
-function fallbackDocumentCreatedAt(doc) {
-  if (doc.createdAt) return doc.createdAt;
-  if (doc.revisionSource?.startedAt) return doc.revisionSource.startedAt;
-  const dateMatch = `${doc.id || ""} ${doc.title || ""}`.match(/(20\d{2}-\d{2}-\d{2})/);
-  if (dateMatch) return `${dateMatch[1]}T00:00:00+08:00`;
-  return Number(doc.saveVersion || 1) <= 1 ? doc.updatedAt || "" : "";
+const { timestamp: activityTimestamp, activityEvidence, documentTimeline, officeDraftEvidence, publicCycle } = require("./portal-document-activity");
+const activitySnapshotCache = new Map();
+const ACTIVITY_SNAPSHOT_LIMIT = 20000;
+
+function readActivityEvidence(id, version) {
+  const key = JSON.stringify([id, version.file]);
+  let entry = activitySnapshotCache.get(key);
+  if (!entry || entry.stamp !== version.stamp) {
+    const snapshot = readDocumentVersionSnapshot(id, version.file, { rawEvidence: true });
+    if (!snapshot || snapshot.id !== id) return { events: [], updatedAt: "" };
+    entry = { stamp: version.stamp, events: activityEvidence(snapshot, version.action, version.recordedAt),
+      updatedAt: activityTimestamp(snapshot.updatedAt) };
+  }
+  // Retain only compact workflow projections, never full document HTML.
+  activitySnapshotCache.delete(key);
+  activitySnapshotCache.set(key, entry);
+  if (activitySnapshotCache.size > ACTIVITY_SNAPSHOT_LIMIT) {
+    activitySnapshotCache.delete(activitySnapshotCache.keys().next().value);
+  }
+  return entry;
 }
 
 function normalizePortalDepartmentFilters(value) {
@@ -5681,92 +5830,115 @@ function normalizePortalDepartmentFilters(value) {
     .filter(Boolean)));
 }
 
-function buildPortalActivitySummary(user, startDate, endDate, departmentFilters = []) {
-  const allVisibleItems = listStoredDocuments(user);
+function storedDocumentTimeline(doc, versions, officeRecord) {
+  const history = versions.map(version => readActivityEvidence(doc.id, version));
+  const nodes = history.map(snapshot => snapshot.events);
+  const updates = new Set([activityTimestamp(doc.updatedAt), ...history.map(snapshot => snapshot.updatedAt)]);
+  if (officeRecord) {
+    nodes.push(officeDraftEvidence(officeRecord));
+    for (const version of officeRecord.versions || []) updates.add(activityTimestamp(version.savedAt));
+  }
+  updates.delete("");
+  return { ...documentTimeline(doc, nodes, updates), updates };
+}
+
+function inDocumentInbox(user, doc) {
+  if (isAdmin(user)) return doc.canReview || doc.canStartCountersign || doc.canIssue;
+  if (isReadOnlyUser(user)) return doc.workflow.status === "issued";
+  return doc.canSubmit || doc.canStartCountersign;
+}
+
+function portalActorNames(cycles) {
+  const wanted = new Set();
+  for (const cycle of cycles) {
+    for (const event of cycle.events || []) {
+      if (event.actor) wanted.add(String(event.actor).trim());
+    }
+  }
+  const names = Object.create(null);
+  if (wanted.size) {
+    for (const record of readUsers({ readOnly: true })) {
+      if (wanted.has(record.username) && record.displayName) names[record.username] = record.displayName;
+    }
+  }
+  return names;
+}
+
+function buildPortalActivitySummary(user, startDate, endDate, departmentFilters = [], scope = "") {
+  const allVisibleItems = listStoredDocuments(user, { storedDatesOnly: true });
   const availableDepartments = Array.from(new Set(allVisibleItems.map((item) => String(item.department || "未分配部门").trim() || "未分配部门")))
     .sort((a, b) => a.localeCompare(b, "zh-CN"));
-  const requestedDepartments = normalizePortalDepartmentFilters(departmentFilters)
-    .filter((department) => availableDepartments.includes(department));
-  const visibleItems = requestedDepartments.length
-    ? allVisibleItems.filter((item) => requestedDepartments.includes(String(item.department || "未分配部门").trim() || "未分配部门"))
-    : allVisibleItems;
+  const filters = normalizePortalDepartmentFilters(departmentFilters);
+  const requestedDepartments = filters.filter(department => availableDepartments.includes(department));
+  const filterDepartment = scope ? filters.length > 0 : requestedDepartments.length > 0;
+  const visibleItems = allVisibleItems.filter(item =>
+    (!filterDepartment || requestedDepartments.includes(String(item.department || "未分配部门").trim()))
+    && (scope !== "inbox" || inDocumentInbox(user, item)));
+  const officeIndex = visibleItems.some(isOfficeDocxDocument) ? readDocxIndex().items : [];
+  const officeRecords = new Map((Array.isArray(officeIndex) ? officeIndex : []).map(record => [record.id, record]));
+  const inRange = at => {
+    if (!startDate || scope === "inbox") return true;
+    const stamp = portalActivityDateStamp(at);
+    return stamp >= startDate && stamp <= endDate;
+  };
   const actor = String(user?.username || "").trim().toLowerCase();
   const rows = new Map();
-  const seen = new Set();
-  const events = { drafted: [], submitted: [], reviewed: [], returned: [], approved: [] };
+  const cycles = [];
+  const events = { drafted: [], submitted: [], reviewed: [], returned: [], approved: [], countersigning: [], issued: [] };
 
   const ensureRow = (department) => {
     const name = String(department || "未分配部门").trim() || "未分配部门";
     if (!rows.has(name)) {
-      rows.set(name, { department: name, drafted: 0, submitted: 0, reviewed: 0, returned: 0, approved: 0 });
+      rows.set(name, { department: name, drafted: 0, submitted: 0, reviewed: 0, returned: 0, approved: 0, countersigning: 0, issued: 0 });
     }
     return rows.get(name);
   };
 
-  const record = (doc, type, at, eventActor = "", eventId = "") => {
-    const stamp = portalActivityDateStamp(at);
-    if (!stamp || stamp < startDate || stamp > endDate) return;
-    if (["reviewed", "returned", "approved"].includes(type)
-      && String(eventActor || "").trim().toLowerCase() !== actor) return;
-    const key = type === "drafted"
-      ? `${doc.id}:${type}`
-      : `${doc.id}:${type}:${eventId || new Date(at).toISOString()}:${String(eventActor || "").trim().toLowerCase()}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    const row = ensureRow(doc.department);
-    row[type] += 1;
-    events[type].push({
-      id: String(doc.id || ""),
-      title: String(doc.title || doc.id || "未命名文件"),
-      docNo: String(doc.docNo || ""),
-      department: row.department,
-      at: new Date(at).toISOString(),
-      actor: String(eventActor || ""),
-    });
-  };
+  for (const doc of visibleItems) {
+    const versions = listDocumentVersions(doc.id, { activityStamp: true });
+    const lifecycle = storedDocumentTimeline(doc, versions, officeRecords.get(doc.id));
+    const timeline = lifecycle.timeline;
+    let lastMatchingAt = "";
+    if (scope) {
+      for (const at of [...lifecycle.updates, ...timeline.map(event => event.at)]) {
+        if (at > lastMatchingAt && inRange(at)) lastMatchingAt = at;
+      }
+      if (lastMatchingAt || !startDate || scope === "inbox") {
+        cycles.push({ lastMatchingAt, cycle: publicCycle(doc, lifecycle, true) });
+      }
+      continue;
+    }
+    const department = String(doc.department || "").trim() || "未分配部门";
+    const identity = { id: doc.id, title: doc.title || doc.id, docNo: doc.docNo || "", department };
+    for (const event of timeline) {
+      if (!inRange(event.at)) continue;
+      if (event.at > lastMatchingAt) lastMatchingAt = event.at;
+      const isReview = event.type === "returned" || event.type === "approved";
+      const actors = [...event.actors];
+      const author = isReview ? actors.find(name => name.toLowerCase() === actor) : actors[0];
+      if (isReview && !author) continue;
+      const row = ensureRow(department);
+      const detail = { ...identity, at: event.at, actor: author || "" };
+      for (const category of isReview ? ["reviewed", event.type] : [event.type]) {
+        row[category] += 1;
+        events[category].push(detail);
+      }
+    }
+    if (lastMatchingAt) cycles.push({ lastMatchingAt, cycle: publicCycle(doc, lifecycle, false) });
+  }
 
-  const recordWorkflow = (doc, rawWorkflow, fallbackAt = "", action = "") => {
-    const workflow = normalizeWorkflow(rawWorkflow);
-    if (workflow.submittedAt) {
-      record(doc, "submitted", workflow.submittedAt, workflow.submittedBy, workflow.submittedAt);
-    }
-    const reviewAt = workflow.reviewedAt || (["approve", "return", "return-approved"].includes(action) ? fallbackAt : "");
-    const reviewActor = workflow.reviewedBy || workflow.lastActionBy;
-    if (!reviewAt) return;
-    if (workflow.status === "approved" || action === "approve") {
-      record(doc, "reviewed", reviewAt, reviewActor, `${reviewAt}:approve`);
-      record(doc, "approved", reviewAt, reviewActor, `${reviewAt}:approve`);
-    }
-    if (workflow.status === "returned" || action === "return" || action === "return-approved") {
-      record(doc, "reviewed", reviewAt, reviewActor, `${reviewAt}:return`);
-      record(doc, "returned", reviewAt, reviewActor, `${reviewAt}:return`);
-    }
-  };
-
-  visibleItems.forEach((item) => {
-    const doc = readDocumentById(item.id) || item;
-    const versions = listDocumentVersions(doc.id).slice().reverse();
-    record(doc, "drafted", fallbackDocumentCreatedAt(doc), doc.owner || doc.updatedBy);
-    recordWorkflow(doc, doc.workflow, doc.updatedAt, "current");
-
-    if (versions.length) {
-      const firstVersion = versions[0];
-      const firstSnapshot = readDocumentVersionSnapshot(doc.id, firstVersion.file) || doc;
-      record(firstSnapshot, "drafted", firstSnapshot.createdAt || firstSnapshot.updatedAt || firstVersion.createdAt, firstSnapshot.owner || firstSnapshot.updatedBy);
-      versions.forEach((version) => {
-        const snapshot = readDocumentVersionSnapshot(doc.id, version.file) || doc;
-        recordWorkflow(snapshot, snapshot.workflow, snapshot.updatedAt || version.createdAt, version.action);
-      });
-    }
-  });
+  cycles.sort((a, b) => b.lastMatchingAt.localeCompare(a.lastMatchingAt)
+    || a.cycle.title.localeCompare(b.cycle.title, "zh-CN") || a.cycle.id.localeCompare(b.cycle.id));
+  const fileCycles = cycles.map(entry => entry.cycle);
+  if (scope) return { scope, startDate, endDate, availableDepartments, departments: requestedDepartments, cycles: fileCycles };
 
   const items = Array.from(rows.values())
-    .filter((row) => row.drafted || row.submitted || row.reviewed || row.returned || row.approved)
+    .filter((row) => row.drafted || row.submitted || row.reviewed || row.returned || row.approved || row.countersigning || row.issued)
     .sort((a, b) => b.drafted + b.submitted + b.reviewed - (a.drafted + a.submitted + a.reviewed) || a.department.localeCompare(b.department, "zh-CN"));
   const totals = items.reduce((sum, row) => {
     Object.keys(sum).forEach((key) => { sum[key] += row[key]; });
     return sum;
-  }, { drafted: 0, submitted: 0, reviewed: 0, returned: 0, approved: 0 });
+  }, { drafted: 0, submitted: 0, reviewed: 0, returned: 0, approved: 0, countersigning: 0, issued: 0 });
 
   Object.values(events).forEach((entries) => entries.sort((a, b) => String(b.at).localeCompare(String(a.at)) || a.title.localeCompare(b.title, "zh-CN")));
   return {
@@ -5779,7 +5951,76 @@ function buildPortalActivitySummary(user, startDate, endDate, departmentFilters 
     items,
     totals,
     events,
+    cycles: fileCycles,
   };
+}
+
+// Portal messages built from document workflow events (read-only).
+// Relevant events: files submitted for my review (reviewers only), and results
+// (returned / approved) for my own files or my department's files. My own
+// actions are skipped. Last 30 days, newest first, at most 50.
+const PORTAL_NOTIFICATION_DAYS = 30;
+const PORTAL_NOTIFICATION_LIMIT = 50;
+function buildPortalNotifications(user, now = Date.now(), personalOnly = false) {
+  const me = String(user?.username || "").trim().toLowerCase();
+  const cutoff = new Date(now - PORTAL_NOTIFICATION_DAYS * 86400000).toISOString();
+  const until = new Date(now).toISOString();
+  const reviewer = isAdmin(user);
+  const documents = listStoredDocuments(user, { storedDatesOnly: true, readOnly: true });
+  const officeIndex = documents.some(isOfficeDocxDocument) ? readDocxIndex().items : [];
+  const officeRecords = new Map((Array.isArray(officeIndex) ? officeIndex : []).map(record => [record.id, record]));
+  const names = new Map(readUsers({ readOnly: true }).map(record => [record.username, record.displayName || record.username]));
+  const items = [];
+  for (const doc of documents) {
+    const mine = String(doc.owner || "").trim().toLowerCase() === me;
+    const sameDepartment = isSameDepartment(user, doc);
+    if (!reviewer && !mine && !sameDepartment) continue;
+    const versions = listDocumentVersions(doc.id, { activityStamp: true });
+    const { timeline } = storedDocumentTimeline(doc, versions, officeRecords.get(doc.id));
+    for (const event of timeline) {
+      if (!["submitted", "returned", "approved", "countersigning", "issued"].includes(event.type) || !event.at || event.at < cutoff || event.at > until) continue;
+      const forReviewer = event.type === "submitted" || event.type === "countersigning";
+      const delivered = forReviewer ? reviewer : mine;
+      if (!delivered && (personalOnly || forReviewer || !sameDepartment)) continue;
+      const actor = [...event.actors][0] || "";
+      if (actor && actor.toLowerCase() === me) continue;
+      const title = String(doc.title || doc.id);
+      const actorName = actor ? names.get(actor) || actor : "";
+      const department = String(doc.department || "").trim() || "未分配部门";
+      const note = typeof event.note === "string" ? event.note.trim().slice(0, 1000) : "";
+      const editorPath = isOfficeDocxDocument(doc) ? "/sop/docx-editor.html" : "/sop/editor-v34.html";
+      const params = new URLSearchParams({ doc: doc.id });
+      if (event.type !== "submitted" && event.type !== "returned") params.set("mode", "view");
+      const by = actorName || "流程";
+      const copy = {
+        submitted: [`待审核：${title}`, `${by} 提交审核`, `《${title}》已由 ${by} 提交审核，请在文件中心完成审核。`],
+        returned: [`文件被退回：${title}`, `${by} 退回了文件`, `《${title}》被 ${by} 退回，请根据处理意见修改后重新提交。`],
+        approved: [`文件已批准：${title}`, `${by} 批准了文件`, `《${title}》已由 ${by} 批准。`],
+        countersigning: [`会签中：${title}`, `${by} 登记了 OA 会签`, `《${title}》已登记会签。OA 会签完成后，由体系工程师确认发行。`],
+        issued: [`文件已发行：${title}`, `${by} 确认发行`, `《${title}》已由 ${by} 确认发行。`],
+      }[event.type];
+      const version = Number(doc.saveVersion || doc.version || 1);
+      items.push({
+        id: `${event.type}:${doc.id}:${event.at}`,
+        ...(delivered ? { recipientUserId: user.username } : {}),
+        title: copy[0],
+        body: `${copy[1]} · ${department}`,
+        time: event.at,
+        read: false,
+        url: `${editorPath}?${params}`,
+        content: copy[2],
+        fields: [
+          { label: "文件编号", value: doc.docNo || "未编号" },
+          { label: "当前版本", value: `V${String(Number.isFinite(version) && version > 0 ? version : 1).padStart(2, "0")}` },
+          { label: "部门", value: department },
+          { label: "处理人", value: actorName },
+          { label: ["countersigning", "issued"].includes(event.type) ? "OA 会签单号" : "处理意见", value: note },
+        ].filter(field => field.value),
+      });
+    }
+  }
+  items.sort((a, b) => b.time.localeCompare(a.time) || a.id.localeCompare(b.id));
+  return personalOnly ? items : items.slice(0, PORTAL_NOTIFICATION_LIMIT);
 }
 
 function trimPortalMessageText(value, maxLength = 2000) {
@@ -5863,6 +6104,8 @@ function buildDocumentPayload(doc, user) {
     canSubmit: canSubmitDocument(user, doc),
     canReview: canReviewDocument(user, doc),
     canReturnApproved: canReturnApprovedDocument(user, doc),
+    canStartCountersign: canStartCountersign(user, doc),
+    canIssue: canIssueDocument(user, doc),
     canStartRevision: canStartDocumentRevision(user, doc),
     currentUser: publicUser(user),
   };
@@ -6039,7 +6282,7 @@ function handleEditorDraftDelete(req, res, user, id) {
 }
 
 function normalizeAccessForDocumentSave(user, requestedAccess = {}, existingAccess = null) {
-  const normalized = normalizeAccess(requestedAccess);
+  const normalized = normalizeAccess({ ...existingAccess, ...requestedAccess });
   if (!isAdmin(user) && normalized.level === "company") {
     const existing = existingAccess ? normalizeAccess(existingAccess) : null;
     normalized.level = existing?.level === "company" ? "company" : "team";
@@ -6549,6 +6792,11 @@ async function handleDocxApi(req, url, res) {
         return true;
       }
       const buffer = Buffer.from(await response.arrayBuffer());
+      const latest = readDocumentById(id);
+      if (!latest || FROZEN_WORKFLOW_STATUSES.includes(latest.workflow?.status)) {
+        sendJson(res, 409, {error: "该文件当前不可修改"});
+        return true;
+      }
       let callbackUser = { username: "onlyoffice", displayName: "ONLYOFFICE" };
       try {
         const userdata = JSON.parse(String(body.userdata || "{}"));
@@ -6938,10 +7186,19 @@ function adminLedgerSourceApproval(binding) {
     ? normalizeRevision(sourceDocument.revision, sourceDocument.saveVersion || 0)
     : -1;
   const sourceStatus = sourceDocument ? normalizeWorkflow(sourceDocument.workflow).status : "missing";
-  const valid = !!sourceDocument
-    && sourceStatus === "approved"
-    && sourceRevision === binding.origin.sourceRevision
-    && sourceDocument.checksum === binding.origin.sourceChecksum;
+  const originMatches = (revision, checksum) => revision === binding.origin.sourceRevision && checksum === binding.origin.sourceChecksum;
+  const workflow = sourceDocument?.workflow || {};
+  // These two transitions change workflow metadata only. Keep an existing
+  // ledger binding valid only when every revision back to its checksum is known.
+  const unchangedAtIssue = sourceStatus === "issued" && workflow.issueSourceRevision + 1 === sourceRevision;
+  const unchangedAtCountersign = sourceStatus === "countersigning" || unchangedAtIssue;
+  const beforeIssue = unchangedAtIssue ? workflow.issueSourceRevision : sourceRevision;
+  const valid = APPROVED_WORKFLOW_STATUSES.includes(sourceStatus) && (
+    originMatches(sourceRevision, sourceDocument.checksum)
+    || (unchangedAtIssue && originMatches(workflow.issueSourceRevision, workflow.issueSourceChecksum))
+    || (unchangedAtCountersign && workflow.countersignSourceRevision + 1 === beforeIssue
+      && originMatches(workflow.countersignSourceRevision, workflow.countersignSourceChecksum))
+  );
   return {
     required: true,
     valid,
@@ -6973,6 +7230,16 @@ function mergeAdminLedgerBinding(item, bindings) {
   };
 }
 
+function ledgerMilestoneDate(value) {
+  const text = trimLedgerText(value, 80);
+  if (!text || !isValidAdminLedgerEventDate(text)) return "";
+  const [, year, month, day, tail] = text.match(/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(.*)$/);
+  const date = [year, month.padStart(2, "0"), day.padStart(2, "0")].join("-");
+  if (!tail) return date;
+  const time = tail.trim().replace(/^T/, "").replace(/^(\d):/, "0$1:").replace(/([+-]\d{2})$/, "$1:00");
+  return activityTimestamp(date + "T" + time + (/(Z|[+-]\d{2}:?\d{2})$/.test(time) ? "" : "+08:00"));
+}
+
 function buildDocumentLedgerBinding(doc, currentUser, ledgerStore = null) {
   let store = ledgerStore;
   if (!store) {
@@ -6987,8 +7254,9 @@ function buildDocumentLedgerBinding(doc, currentUser, ledgerStore = null) {
   const ledgerType = ledgerId
     ? trimLedgerText(store?.createdRecords?.[ledgerId]?.item?.ledgerType, 80)
     : "";
-  const eligible = normalizeWorkflow(doc?.workflow).status === "approved";
+  const eligible = APPROVED_WORKFLOW_STATUSES.includes(normalizeWorkflow(doc?.workflow).status);
   const requiresReconfirmation = binding?.control?.state === "approval_invalid";
+  const record = binding?.integrity?.valid && store.createdRecords?.[ledgerId]?.item;
   return {
     eligible,
     canImport: eligible && isAdmin(currentUser) && (!binding || requiresReconfirmation),
@@ -6996,6 +7264,11 @@ function buildDocumentLedgerBinding(doc, currentUser, ledgerStore = null) {
     ledgerId,
     ledgerType,
     controlState: binding?.control?.state || "",
+    ...(record ? { milestones: {
+      publishedAt: ledgerMilestoneDate(record.publishedAt),
+      effectiveAt: ledgerMilestoneDate(record.effectiveAt),
+      obsoleteAt: ledgerMilestoneDate(record.obsoleteAt),
+    } } : {}),
   };
 }
 
@@ -7246,6 +7519,8 @@ async function acquireAdminLedgerOverrideLock() {
   throw error;
 }
 
+const { serveBoardPreview } = require("./board-preview-assets");
+
 function serveStatic(req, reqPath, res) {
   const pathname = reqPath === "/" ? "/index.html" : decodeURIComponent(reqPath);
   const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, "");
@@ -7264,7 +7539,8 @@ function serveStatic(req, reqPath, res) {
 
     const ext = path.extname(filePath).toLowerCase();
     const requestUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-    const isVersionedAsset = requestUrl.searchParams.has("v") && [".js", ".css"].includes(ext);
+    // Versioned fonts are immutable too: the HarmonyOS Sans file is ~20MB.
+    const isVersionedAsset = requestUrl.searchParams.has("v") && [".js", ".css", ".ttf", ".woff2"].includes(ext);
     const cacheControl = isVersionedAsset
       ? "public, max-age=31536000, immutable"
       : [".html", ".json", ".webmanifest", ".js"].includes(ext)
@@ -7272,7 +7548,7 @@ function serveStatic(req, reqPath, res) {
         : "public, max-age=3600";
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
     const canGzip = /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))
-      && [".html", ".js", ".css", ".json", ".webmanifest", ".svg", ".txt"].includes(ext)
+      && [".html", ".js", ".css", ".json", ".webmanifest", ".svg", ".txt", ".ttf"].includes(ext)
       && stats.size > 1024;
 
     res.writeHead(200, {
@@ -7541,11 +7817,19 @@ async function handleDocumentSave(req, res, user) {
     return;
   }
 
+  if (!existing && (body.updateOnly === true || (hasBaseRevision && Number(body.baseRevision) > 0))) {
+    sendJson(res, 409, { conflict: true, error: "原文件已不存在，无法保存更改" });
+    return;
+  }
+
   if (existing && body.createOnly === true) {
     sendJson(res, 409, { conflict: true, error: "该名称已被使用，请为副本选择其他名称" });
     return;
   }
 
+  if (existing?.workflow.status === "submitted" && !Number.isSafeInteger(body.baseRevision)) {
+    return sendJson(res, 400, { error: "修改待审核文件时请提供当前版本" });
+  }
   if (existing && hasBaseRevision && normalizeRevision(body.baseRevision, -1) !== existingRevision) {
     sendJson(res, 409, {
       ok: false,
@@ -7576,7 +7860,7 @@ async function handleDocumentSave(req, res, user) {
       version: Number(body.version || existing?.version || 1),
       saveVersion: existing ? Number(existing.saveVersion || 1) + 1 : 1,
       revision: existing ? existingRevision + 1 : 1,
-      createdAt: existing?.createdAt || now,
+      createdAt: existing ? existing.createdAt || "" : now,
       updatedAt: now,
       updatedBy: user.username,
       owner: existing?.owner || user.username,
@@ -7591,8 +7875,10 @@ async function handleDocumentSave(req, res, user) {
     user
   );
 
-  payload.workflow.lastActionAt = now;
-  payload.workflow.lastActionBy = user.username;
+  if (workflow.status !== "submitted") {
+    payload.workflow.lastActionAt = now;
+    payload.workflow.lastActionBy = user.username;
+  }
   const saved = writeDocument(payload);
   Object.assign(payload, saved);
   writeDocumentMeta(payload);
@@ -7614,6 +7900,8 @@ async function handleDocumentSave(req, res, user) {
       canSubmit: canSubmitDocument(user, payload),
       canReview: canReviewDocument(user, payload),
       canReturnApproved: canReturnApprovedDocument(user, payload),
+      canStartCountersign: canStartCountersign(user, payload),
+      canIssue: canIssueDocument(user, payload),
       canStartRevision: canStartDocumentRevision(user, payload),
     });
 }
@@ -7731,6 +8019,9 @@ async function handleDocumentSubmit(req, res, user, id) {
   doc.updatedAt = now;
   doc.updatedBy = user.username;
   doc.workflow = normalizeWorkflow(doc.workflow, user);
+  if (doc.workflow.countersignedAt) {
+    for (const key of ["countersignedAt", "countersignedBy", "countersignVersion", "countersignReference", "countersignSourceRevision", "countersignSourceChecksum"]) delete doc.workflow[key];
+  }
   doc.workflow.status = "submitted";
   doc.workflow.submittedAt = now;
   doc.workflow.submittedBy = user.username;
@@ -7756,6 +8047,8 @@ async function handleDocumentSubmit(req, res, user, id) {
     canSubmit: canSubmitDocument(user, doc),
     canReview: canReviewDocument(user, doc),
     canReturnApproved: canReturnApprovedDocument(user, doc),
+    canStartCountersign: canStartCountersign(user, doc),
+    canIssue: canIssueDocument(user, doc),
     canStartRevision: canStartDocumentRevision(user, doc),
   });
 }
@@ -7804,6 +8097,23 @@ async function handleDocumentRevisionStart(req, res, user, id) {
   if (!reason) {
     sendJson(res, 400, { error: "请填写修订原因" });
     return;
+  }
+
+  // A retry or a second simultaneous click must not fork the same release twice.
+  if (!docMetaCacheReady) warmDocMetaCache();
+  for (const candidate of docMetaCache.values()) {
+    if (candidate.revisionSource?.id !== sourceDoc.id || candidate.workflow?.status === "issued") continue;
+    if (!canViewDocument(user, candidate)) {
+      return sendJson(res, 409, { error: "此文件已有进行中的修订" });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      existing: true,
+      id: candidate.id,
+      sourceId: sourceDoc.id,
+      document: toDocumentListItem(candidate, user, null),
+      source: toDocumentListItem(sourceDoc, user, null),
+    });
   }
 
   const now = new Date().toISOString();
@@ -7881,7 +8191,7 @@ async function handleDocumentReview(req, res, user, id) {
   }
 
   const previousStatus = normalizeWorkflow(doc.workflow, user).status;
-  const isApprovedReturn = action === "return" && previousStatus === "approved";
+  const isApprovedReturn = action === "return" && ["approved", "countersigning"].includes(previousStatus);
   const isSubmittedReview = previousStatus === "submitted";
   if ((action === "approve" && !canReviewDocument(user, doc))
     || (action === "return" && !isSubmittedReview && !canReturnApprovedDocument(user, doc))) {
@@ -7889,6 +8199,9 @@ async function handleDocumentReview(req, res, user, id) {
     return;
   }
 
+  if (isSubmittedReview && !Number.isSafeInteger(body.baseRevision)) {
+    return sendJson(res, 400, { error: "审核时请提供已查阅的文件版本" });
+  }
   const currentRevision = normalizeRevision(doc.revision, doc.saveVersion || 0);
   if (body.baseRevision !== undefined && body.baseRevision !== null && body.baseRevision !== "" && normalizeRevision(body.baseRevision, -1) !== currentRevision) {
     sendJson(res, 409, {
@@ -7932,8 +8245,59 @@ async function handleDocumentReview(req, res, user, id) {
     canSubmit: canSubmitDocument(user, doc),
     canReview: canReviewDocument(user, doc),
     canReturnApproved: canReturnApprovedDocument(user, doc),
+    canStartCountersign: canStartCountersign(user, doc),
+    canIssue: canIssueDocument(user, doc),
     canStartRevision: canStartDocumentRevision(user, doc),
   });
+}
+
+async function handleDocumentRelease(req, res, user, id, action) {
+  const bodyState = await readJsonBody(req, res);
+  if (!bodyState.ok) return;
+  const body = bodyState.body || {};
+  // Read the live document after the asynchronous body read. Validation,
+  // transition and persistence run together before another request can act.
+  const doc = readDocumentById(id);
+  if (!doc || !canViewDocument(user, doc)) return sendJson(res, 404, { error: "找不到该文件" });
+  const starting = action === "countersign";
+  if (!isAdmin(user) && !(starting && !isReadOnlyUser(user) && doc.owner === user.username)) {
+    return sendJson(res, 403, { error: starting ? "仅编制人或管理员可登记会签" : "仅体系工程师可确认发行" });
+  }
+  if (!Number.isSafeInteger(body.baseRevision) || body.baseRevision < 0) {
+    return sendJson(res, 400, { error: "请提供当前文件版本" });
+  }
+  if (doc.revision !== body.baseRevision || !(starting ? canStartCountersign(user, doc) : canIssueDocument(user, doc))) {
+    return sendJson(res, 409, { conflict: true, currentRevision: doc.revision, error: "文件状态或版本已变化，请刷新后重试" });
+  }
+  if (!starting && doc.workflow.countersignVersion !== doc.saveVersion) {
+    return sendJson(res, 409, { error: "当前正文与发起会签时的版本不同，无法确认发行" });
+  }
+  const reference = body.reference == null ? "" : body.reference;
+  if (typeof reference !== "string" || reference.length > 200 || /[\u0000-\u001f\u007f]/.test(reference)) {
+    return sendJson(res, 400, { error: "会签单号须为不超过 200 个字符的单行文本" });
+  }
+  const now = new Date().toISOString();
+  if (starting) {
+    Object.assign(doc.workflow, {
+      status: "countersigning", countersignedAt: now, countersignedBy: user.username,
+      countersignReference: reference.trim(), countersignVersion: doc.saveVersion,
+      countersignSourceRevision: doc.revision, countersignSourceChecksum: doc.checksum,
+    });
+  } else {
+    Object.assign(doc.workflow, {
+      status: "issued", issuedAt: now, issuedBy: user.username, issuedVersion: doc.saveVersion,
+      issueReference: reference.trim() || doc.workflow.countersignReference,
+      issueSourceRevision: doc.revision, issueSourceChecksum: doc.checksum,
+    });
+  }
+  doc.revision += 1;
+  doc.updatedAt = doc.workflow.lastActionAt = now;
+  doc.updatedBy = doc.workflow.lastActionBy = user.username;
+  const saved = writeDocument(doc);
+  writeDocumentMeta(saved);
+  writeDocumentSnapshot(saved, action);
+  sendJson(res, 200, { ok: true, id: saved.id, revision: saved.revision, workflow: saved.workflow,
+    document: toDocumentListItem(saved, user, null) });
 }
 
 function adminLedgerImportDetails(input, approvedBy, existingDetails = []) {
@@ -7969,7 +8333,7 @@ async function handleDocumentLedgerImport(req, res, user, id) {
       return;
     }
     const workflow = normalizeWorkflow(doc.workflow, user);
-    if (workflow.status !== "approved") {
+    if (!APPROVED_WORKFLOW_STATUSES.includes(workflow.status)) {
       sendJson(res, 422, { error: "仅审核通过的内部文件可以导入台账" });
       return;
     }
@@ -8509,8 +8873,27 @@ function handleAdminLedgerHistoryGet(req, res, user, ledgerId) {
   sendJson(res, 200, { ok: true, revision: store.revision, item, binding: responseBinding, files, items });
 }
 
+const handleAccountAvatar = createAvatarHandler(path.join(DATA_ROOT, "account-avatars"), getUserFromSession);
+const handleSopGuide = createSopGuideHandler({
+  dataRoot: DATA_ROOT, readBody, readZipEntryBuffer, decodeXmlText, sendJson, isAdmin,
+});
+
 async function handleApi(req, url, res) {
   const apiPath = (url.pathname || "").replace(/\/+$/, "");
+  if (apiPath === "/api/portal/self-profile") {
+    await handlePortalSelfProfile(req, res);
+    return true;
+  }
+  if (apiPath === "/api/me/avatar") {
+    await handleAccountAvatar(req, res);
+    return true;
+  }
+  const sopGuide = /^\/api\/platform\/sop-guide(?:\/(content|download))?$/.exec(apiPath);
+  if (sopGuide) {
+    const user = requireAuth(req, res);
+    if (user) await handleSopGuide(req, res, user, sopGuide[1]);
+    return true;
+  }
 
   if (req.method === "GET" && url.pathname === "/api/health") {
     sendJson(res, 200, {
@@ -8913,7 +9296,7 @@ async function handleApi(req, url, res) {
     const user = getPortalUser(req, res);
     if (!user) return true;
     const documents = listStoredDocuments(user);
-    const completed = documents.filter((item) => item.workflow?.status === "approved").length;
+    const completed = documents.filter((item) => item.workflow?.status === "issued").length;
     const submitted = documents.filter((item) => item.workflow?.status === "submitted");
     const returned = documents.filter((item) => item.workflow?.status === "returned" && item.owner === user.username);
     sendJson(res, 200, {
@@ -8930,6 +9313,9 @@ async function handleApi(req, url, res) {
         pendingVerification: null,
       },
       updatedAt: new Date().toISOString(),
+      approvedDocuments: documents.filter(item => item.workflow.status === "approved").length,
+      countersigningDocuments: documents.filter(item => item.workflow.status === "countersigning").length,
+      issuedDocuments: completed,
       returnedToCurrentUser: returned.length,
     });
     return true;
@@ -8939,14 +9325,22 @@ async function handleApi(req, url, res) {
     const sessionUser = getUserFromSession(req);
     const user = sessionUser || getPortalUser(req, res);
     if (!user) return true;
+    const scope = url.searchParams.get("scope") || "";
+    if (scope && !["all", "inbox"].includes(scope)) {
+      sendJson(res, 400, { error: "无效的文件范围" });
+      return true;
+    }
     const startDate = normalizePortalActivityDate(url.searchParams.get("start"));
     const endDate = normalizePortalActivityDate(url.searchParams.get("end"));
-    if (!startDate || !endDate || startDate > endDate) {
+    const datesRequired = !scope || url.searchParams.has("start") || url.searchParams.has("end");
+    if (datesRequired && (!startDate || !endDate || startDate > endDate)) {
       sendJson(res, 400, { error: "请选择有效的开始和结束日期" });
       return true;
     }
     const departments = url.searchParams.getAll("department");
-    sendJson(res, 200, buildPortalActivitySummary(user, startDate, endDate, departments));
+    const activity = buildPortalActivitySummary(user, startDate, endDate, departments, scope);
+    if (scope) activity.actorNames = portalActorNames(activity.cycles);
+    sendJson(res, 200, activity);
     return true;
   }
 
@@ -9085,23 +9479,24 @@ async function handleApi(req, url, res) {
     const user = getPortalUser(req, res);
     if (!user) return true;
     const items = listStoredDocuments(user)
-      .filter((item) => item.canReview || (item.workflow?.status === "returned" && item.owner === user.username))
+      .filter((item) => item.canReview || item.canIssue || item.canStartCountersign || (item.workflow?.status === "returned" && item.owner === user.username))
       .map((item) => ({
         id: item.id,
         title: item.title,
-        meta: item.canReview ? "待审核" : "已退回",
-        task_kind: item.canReview ? "review" : "revision",
+        meta: item.canReview ? "待审核" : item.canIssue ? "会签中 · 待确认发行" : item.canStartCountersign ? "已批准 · 待发起会签" : "已退回",
+        task_kind: item.canReview ? "review" : item.canIssue ? "issue" : item.canStartCountersign ? "countersign" : "revision",
         status: item.workflow?.status || "",
-        url: `/sop/editor.html?id=${encodeURIComponent(item.id)}`,
+        url: item.canIssue || item.canStartCountersign ? `/sop/?doc=${encodeURIComponent(item.id)}` : `/sop/editor-v34.html?doc=${encodeURIComponent(item.id)}`,
       }));
     sendJson(res, 200, { items });
     return true;
   }
 
   if (req.method === "GET" && apiPath === "/api/portal/notifications") {
-    const user = getPortalUser(req, res);
+    const user = getPortalUser(req, res, { readOnly: true });
     if (!user) return true;
-    sendJson(res, 200, { supported: false, items: [] });
+    const personalOnly = url.searchParams.get("audience") === "personal";
+    sendJson(res, 200, { items: buildPortalNotifications(user, Date.now(), personalOnly), updatedAt: new Date().toISOString() });
     return true;
   }
 
@@ -9167,6 +9562,45 @@ async function handleApi(req, url, res) {
     if (handled) return true;
   }
 
+  if (req.method === "POST" && apiPath === "/api/special-board/org-node") {
+    const user = requireAuth(req, res);
+    if (!user) return true;
+    if (!isAdmin(user)) { sendJson(res, 403, { error: "仅管理员可以修改组织。" }); return true; }
+    const parsed = await readJsonBody(req, res);
+    if (!parsed.ok) return true;
+    const { key, action, name, baseRevision } = parsed.body || {};
+    const current = await readSpecialBoardStore();
+    if (!Number.isSafeInteger(baseRevision) || baseRevision !== current.revision) {
+      sendJson(res, 409, { error: "组织数据已更新，请刷新后重试。" }); return true;
+    }
+    const data = { ...current.data, deptOrg: { ...current.data.deptOrg } };
+    const keys = boardNodeKeys(data);
+    if (!keys.has(key)) { sendJson(res, 404, { error: "找不到该组织节点。" }); return true; }
+    if (action === "rename") {
+      const label = typeof name === "string" ? name.trim() : "";
+      if (!isBoardDisplayName(label)) {
+        sendJson(res, 400, { error: "请输入有效的组织名称，最多 120 个字符。" }); return true;
+      }
+      if ([...keys].some(other => other !== key && (other === label || data.deptOrg[other]?.displayName === label))
+          || (label !== key && readUsers().some(account => account.department === label))) {
+        sendJson(res, 409, { error: "名称已被其他组织或账号部门使用。" }); return true;
+      }
+      const node = { ...(data.deptOrg[key] || { level: 1, parent: "", businessEnabled: data.depts.includes(key) }) };
+      if (key === label) delete node.displayName;
+      else node.displayName = label;
+      data.deptOrg[key] = node;
+    } else if (action === "delete") {
+      const reason = boardNodeDeletionBlock(key, data, data);
+      if (reason) { sendJson(res, 409, { error: reason }); return true; }
+      data.depts = data.depts.filter(dept => dept !== key);
+      delete data.deptOrg[key];
+    } else { sendJson(res, 400, { error: "未知的组织操作。" }); return true; }
+    const saved = await writeSpecialBoardStore(data, user, { expectedRevision: baseRevision, allowEmptyOverwrite: action === "delete" });
+    if (saved.conflict) { sendJson(res, 409, { error: "组织数据已更新，请刷新后重试。" }); return true; }
+    sendJson(res, 200, { ok: true, ...saved.current });
+    return true;
+  }
+
   const deptRouteMatch = url.pathname.match(/^\/api\/special-board\/dept\/([^/]+)$/);
   if (deptRouteMatch) {
     const user = requireAuth(req, res);
@@ -9176,10 +9610,15 @@ async function handleApi(req, url, res) {
 
     const canViewDept = isAdmin(user) || user.specialBoardViewAll || user.department === deptName;
 
+
+
     if (req.method === "GET") {
       if (!canViewDept) { sendJson(res, 403, { error: "Access denied to this department" }); return true; }
       if (SPECIAL_BOARD_STORAGE !== "postgres") {
         migrateToPerDeptStorage();
+        if (!readSpecialBoardMetaFromFile()?.depts.includes(deptName)) {
+          sendJson(res, 404, { error: "部门已移除或不存在。" }); return true;
+        }
         const deptStore = readDeptStoreFromFile(deptName);
         sendJson(res, 200, {
           ok: true,
@@ -9194,6 +9633,7 @@ async function handleApi(req, url, res) {
       } else {
         const store = await readSpecialBoardStore();
         const d = store.data || {};
+        if (!d.depts?.includes(deptName)) { sendJson(res, 404, { error: "部门已移除或不存在。" }); return true; }
         sendJson(res, 200, {
           ok: true,
           deptName,
@@ -9217,6 +9657,14 @@ async function handleApi(req, url, res) {
       const bodyState = await readJsonBody(req, res);
       if (!bodyState.ok) return true;
       const body = bodyState.body || {};
+      const currentBoard = await readSpecialBoardStore();
+      if (!currentBoard.data.depts.includes(deptName)) { sendJson(res, 404, { error: "部门已移除或不存在。" }); return true; }
+      const previousOrg = currentBoard.data.deptOrg;
+      const mergedOrg = { ...previousOrg, ...body.deptOrg };
+      const reason = checkBoardStructureSave(currentBoard.data, { ...currentBoard.data, deptOrg: mergedOrg });
+      if (reason) { sendJson(res, 422, { error: reason }); return true; }
+      body.deptOrg = Object.fromEntries(Object.keys({ ...body.deptOrg, [deptName]: true })
+        .filter(key => Object.hasOwn(mergedOrg, key)).map(key => [key, mergedOrg[key]]));
       const baseDeptRevision = body.baseDeptRevision !== undefined ? body.baseDeptRevision : null;
 
       if (SPECIAL_BOARD_STORAGE !== "postgres") {
@@ -9241,7 +9689,7 @@ async function handleApi(req, url, res) {
         });
       } else {
         // postgres mode: read full board, merge dept data, write back
-        const fullStore = await readSpecialBoardStore();
+        const fullStore = currentBoard;
         const fullData = fullStore.data || {};
         const incomingArch = Array.isArray(body.arch) ? body.arch : [];
         const incomingPlans = Array.isArray(body.plans) ? body.plans : [];
@@ -9267,7 +9715,7 @@ async function handleApi(req, url, res) {
           deptOrg: mergedDeptOrg,
         };
 
-        const expectedRev = baseDeptRevision !== null ? Number(baseDeptRevision) : undefined;
+        const expectedRev = baseDeptRevision !== null ? Number(baseDeptRevision) : fullStore.revision;
         const saved = await writeSpecialBoardStore(mergedData, user, { expectedRevision: expectedRev });
         if (saved.conflict) {
           sendJson(res, 409, {
@@ -9414,7 +9862,10 @@ async function handleApi(req, url, res) {
     if (!bodyState.ok) return true;
     const body = bodyState.body || {};
 
-    let saveData = body.data;
+    const saveData = normalizeSpecialBoardData(body.data);
+    const previous = await readSpecialBoardStore();
+    const structureError = checkBoardStructureSave(previous.data, saveData);
+    if (structureError) { sendJson(res, 422, { error: structureError }); return true; }
     let baseRevision;
 
     const baseRevisionRaw = body.baseRevision;
@@ -9423,7 +9874,12 @@ async function handleApi(req, url, res) {
         ? null
         : Number(baseRevisionRaw);
 
-    const saved = await writeSpecialBoardStore(saveData, user, { expectedRevision: baseRevision });
+    if (previous.revision && baseRevision === null &&
+        (previous.data.depts.some(key => !saveData.depts.includes(key)) || saveData.depts.some(key => !previous.data.depts.includes(key)) ||
+         [...boardNodeKeys(previous.data)].length !== boardNodeKeys(saveData).size)) {
+      sendJson(res, 409, { error: "修改组织结构须提供当前版本。", currentRevision: previous.revision }); return true;
+    }
+    const saved = await writeSpecialBoardStore(saveData, user, { expectedRevision: baseRevision ?? previous.revision });
     if (saved.conflict) {
       if (saved.blockedEmptyOverwrite) {
         sendJson(res, 409, {
@@ -9842,7 +10298,7 @@ async function handleApi(req, url, res) {
           if (!doc) { sendJson(res,400,{error:"必须确认正式文件已保存"}); return true; }
           sendJson(res,200,{ok:true,record:editorRecovery.acknowledge(user.username,match[1],body.hash,String(doc.html||""))});
         } else if (url.pathname === "/api/editor-recovery") {
-          if (doc && ["submitted","approved"].includes(doc.workflow?.status)) { sendJson(res,403,{error:"审核中的文件不进行自动备份"}); return true; }
+          if (doc?.workflow.status === "approved") { sendJson(res,403,{error:"已批准的文件不进行自动备份"}); return true; }
           if (doc && Number(body.baseRevision) !== Number(doc.revision || doc.saveVersion || 0)) { sendJson(res,409,{error:"正式文件已有新版本，请从恢复记录下载或另存，不会覆盖他人修改"}); return true; }
           sendJson(res,200,{ok:true,record:editorRecovery.save(user.username,body)});
         } else sendJson(res,404,{error:"Not found"});
@@ -9923,7 +10379,7 @@ async function handleApi(req, url, res) {
     return true;
   }
 
-  const actionMatch = url.pathname.match(/^\/api\/documents\/([^/]+)\/(submit|review)$/);
+  const actionMatch = url.pathname.match(/^\/api\/documents\/([^/]+)\/(submit|review|countersign|issue)$/);
   if (req.method === "POST" && actionMatch) {
     const user = requireAuth(req, res);
     if (!user) return true;
@@ -9931,8 +10387,10 @@ async function handleApi(req, url, res) {
     const id = resolveDocumentId(safeDecodeURIComponent(actionMatch[1]));
     if (actionMatch[2] === "submit") {
       await handleDocumentSubmit(req, res, user, id);
-    } else {
+    } else if (actionMatch[2] === "review") {
       await handleDocumentReview(req, res, user, id);
+    } else {
+      await handleDocumentRelease(req, res, user, id, actionMatch[2]);
     }
     return true;
   }
@@ -9954,13 +10412,17 @@ async function handleApi(req, url, res) {
       return true;
     }
 
+    const withCycle = url.searchParams.get("include") === "cycle";
+    if (withCycle && isAdmin(user)) doc.ledgerBinding = buildDocumentLedgerBinding(doc, user);
+    const history = withCycle ? listDocumentVersions(id, { activityStamp: true }) : null;
     if (isOfficeDocxDocument(doc)) {
-      const record = getDocxRecord(id) || ensureDocxRecordForDocument(doc, user);
-      const versions = Array.isArray(record.versions) ? record.versions : [];
+      const record = getDocxRecord(id) || (!withCycle ? ensureDocxRecordForDocument(doc, user) : null);
+      const versions = Array.isArray(record?.versions) ? record.versions : [];
       sendJson(res, 200, {
         id,
-        currentVersion: Number(record.revision || doc.saveVersion || 1),
+        currentVersion: Number(record?.revision || doc.saveVersion || 1),
         office: true,
+        ...(withCycle ? {cycle: publicCycle(doc, storedDocumentTimeline(doc, history, record), true)} : {}),
         items: versions
           .map((item) => ({
             file: item.file,
@@ -9974,12 +10436,15 @@ async function handleApi(req, url, res) {
       return true;
     }
 
-    const items = ensureDocumentHasHistorySnapshot(doc);
+    const items = withCycle
+      ? history.map(({ file, version, action, createdAt }) => ({ file, version, action, createdAt }))
+      : ensureDocumentHasHistorySnapshot(doc);
 
     sendJson(res, 200, {
       id,
       currentVersion: Number(doc.saveVersion || 1),
       items,
+      ...(withCycle ? {cycle: publicCycle(doc, storedDocumentTimeline(doc, history), true)} : {}),
     });
     return true;
   }
@@ -10383,6 +10848,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    const entryPath = url.pathname === "/" ? "/index.html" : url.pathname;
+    if (serveBoardPreview(req, res, PUBLIC_DIR, entryPath, MIME_TYPES)) return;
     serveStatic(req, url.pathname, res);
   } catch (error) {
     sendJson(res, 500, { error: error.message || "Server error" });

@@ -1,0 +1,9 @@
+/* All platform interfaces use the same unmodified HarmonyOS Sans SC variable
+   font. Copyright and usage terms are in NOTICE.txt and LICENSE_Fonts.txt. */
+@font-face {
+  font-family: "HarmonyOS Sans Platform UI";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./HarmonyOS_Sans_SC.ttf?v=8978e05044e7089ad6a9") format("truetype");
+}

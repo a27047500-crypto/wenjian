@@ -1,0 +1,120 @@
+/* The embedded file window owns the header and the rail. */
+#portal-root[data-file-workspace] { --portal-header-height: 0px; }
+#portal-root[data-file-workspace] > .brandbar { display: none; }
+#portal-root[data-file-workspace] > .workarea { height: 100%; }
+
+/* Reuse the message centre's app icons, unread chip, typography and row states. */
+#file-notification-dialog, #notification-popover {
+  box-sizing: border-box;
+  width: min(390px, calc(100% - 16px));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-hover);
+  font-family: var(--font-ui);
+}
+#file-notification-dialog {
+  position: fixed;
+  inset: auto;
+  max-height: calc(100% - 16px);
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+#file-notification-dialog::backdrop { background: rgb(34 50 74 / 10%); }
+#notification-popover {
+  display: flex;
+  flex-direction: column;
+  max-height: min(480px, calc(100dvh - 70px));
+  padding: 0;
+  overflow: hidden;
+}
+#file-notification-dialog #notification-popover {
+  position: static;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#notification-popover .popover-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+#file-notification-dialog .popover-head { padding-inline-end: 49px; }
+#notification-popover h2 { margin: 0; font-size: 15px; font-weight: 650; color: var(--ink); }
+#notification-unread { padding: 2px 7px; font-size: 11px; white-space: nowrap; }
+#notification-unread:empty { display: none; }
+#notification-popover .popover-all {
+  margin-inline-start: auto;
+  border: 0;
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: var(--m-sky-deep);
+  background: var(--m-sky-soft);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+#notification-list { min-height: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
+#notification-list .notification-item {
+  width: 100%;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+#notification-list .notification-item:hover { background: var(--canvas); }
+#notification-list .notification-item:focus-visible { background: var(--m-sky-soft); outline-offset: -2px; }
+#notification-list .mb-item-icon { width: 32px; height: 32px; border-radius: 9px; color: white; }
+#notification-list .mb-item-icon .icon { color: inherit; width: 17px; height: 17px; }
+#notification-list .mb-item-main strong {
+  overflow: hidden; color: var(--ink-2); font-size: 13px; font-weight: 500;
+  line-height: 1.45; text-overflow: ellipsis; white-space: nowrap;
+}
+#notification-list .is-unread .mb-item-main strong { color: var(--ink); font-weight: 650; }
+#notification-list .mb-item-main small, #notification-list time { color: var(--ink-2); font-size: 11px; }
+#notification-list .popover-empty { display: grid; justify-items: center; gap: 8px; padding: 28px 12px; font-size: 13px; color: var(--ink-2); }
+#notification-list .popover-empty button { margin-inline: 0; }
+#file-notification-dismiss {
+  position: absolute;
+  z-index: 1;
+  top: 9px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  color: var(--ink-2);
+  background: var(--canvas);
+  font: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+#file-notification-dismiss:is(:hover, :focus-visible) { color: var(--m-sky-deep); background: var(--m-sky-soft); }
+/* Prepare the destination at its final size, behind the still-visible Home. */
+#portal-root #embedded-workspace[data-file-entry] {
+  display: block !important;
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  border: 0;
+  border-radius: 0;
+  visibility: hidden;
+}
+
+#portal-root #embedded-workspace[data-file-entry] > .embedded-frame[data-file-entering] { display: block; }

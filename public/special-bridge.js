@@ -5,7 +5,7 @@
   const REMOTE_DEPT_ENDPOINT = '/api/special-board/dept';
   const REMOTE_STREAM_ENDPOINT = '/api/special-board/stream';
   const SESSION_ENDPOINT = '/api/session';
-  const SPECIAL_BOARD_VERSION = '20260526-org-tree-save-logic-v2';
+  const SPECIAL_BOARD_VERSION = document.querySelector('meta[name=board-release]').content;
   const SPECIAL_BOARD_CACHE_CLEANUP_KEY = 'special_board_cache_cleanup_v2';
   const POLL_INTERVAL_MS = 15000;
   const AUTO_SAVE_DEBOUNCE_MS = 600;
@@ -49,8 +49,47 @@
     return !!(currentSessionUser?.specialBoardViewAll || window.__currentUser?.specialBoardViewAll);
   }
 
+  // The board shows editable names; department storage, files and permissions use stable keys.
+  const labelsByKey = new Map();
+  const keysByLabel = new Map();
+  let serverDepartments = new Set();
+  const displayName = key => labelsByKey.get(key) || key;
+  const storageKey = name => keysByLabel.get(name) || name;
+
+  function mapDepartmentNames(data, map) {
+    const result = { ...data };
+    if (data.depts) result.depts = data.depts.map(map);
+    for (const field of ['arch', 'plans']) {
+      if (data[field]) result[field] = data[field].map(row => {
+        const dept = map(row.dept);
+        return dept === row.dept ? row : { ...row, dept };
+      });
+    }
+    if (data.deptOrg) result.deptOrg = Object.fromEntries(Object.entries(data.deptOrg).map(([key, node]) =>
+      [map(key), node?.parent ? { ...node, parent: map(node.parent) } : node]));
+    if (data.deptStats) result.deptStats = Object.fromEntries(Object.entries(data.deptStats).map(([key, stats]) => [map(key), stats]));
+    return result;
+  }
+
+  function presentBoard(data) {
+    labelsByKey.clear();
+    keysByLabel.clear();
+    for (const [key, org] of Object.entries(data.deptOrg || {})) {
+      if (!org?.displayName || org.displayName === key) continue;
+      labelsByKey.set(key, org.displayName);
+      keysByLabel.set(org.displayName, key);
+    }
+    serverDepartments = new Set(data.depts || []);
+    return mapDepartmentNames(data, displayName);
+  }
+  window.boardOrgNames = {
+    displayName, storageKey, presentBoard,
+    toStorage: data => mapDepartmentNames(data, storageKey),
+    toDisplay: data => mapDepartmentNames(data, displayName)
+  };
+
   function getCurrentUserDept() {
-    return currentSessionUser ? (currentSessionUser.department || '') : (window.__currentUser?.department || '');
+    return displayName((currentSessionUser || window.__currentUser)?.department || '');
   }
 
   function canEditDept() {
@@ -78,18 +117,17 @@
       if (!banner) {
         banner = document.createElement('div');
         banner.id = 'specialReadonlyBanner';
-        banner.style.cssText = 'margin:0 0 12px;padding:10px 14px;border:1px solid rgba(245,158,11,.28);border-radius:14px;background:rgba(255,251,235,.92);color:#92400e;font-size:13px;font-weight:700;';
+        banner.textContent = '只读查看';
         main.prepend(banner);
       }
-      banner.textContent = app?.currentDept
-        ? `只读查看：${app.currentDept}。文件专项仅管理员可操作。`
-        : '只读查看：文件专项仅管理员可操作。';
     } else if (banner) {
       banner.remove();
     }
 
     const editableNodes = main.querySelectorAll('[contenteditable="true"], input, textarea, select');
     editableNodes.forEach((node) => {
+      // Search and report filters only change which records are displayed.
+      if (node.matches('input[type="search"], #deptFileScope')) return;
       if (readOnly) {
         if (!node.dataset.readonlyOriginalEditable && node.hasAttribute('contenteditable')) {
           node.dataset.readonlyOriginalEditable = node.getAttribute('contenteditable') || 'true';
@@ -112,7 +150,6 @@
     });
 
     const dangerousButtons = document.querySelectorAll([
-      '#headerAddBtn',
       '#modalSubmitBtn',
       'button[onclick*="openModal"]',
       'button[onclick*="deleteModule"]',
@@ -188,12 +225,14 @@
     return url.toString();
   }
 
-  function enforceCurrentPageVersion() {
-    const current = new URL(window.location.href).searchParams.get('v') || '';
-    if (current === SPECIAL_BOARD_VERSION) return false;
-    window.location.replace(buildSpecialBoardUrlWithCurrentVersion());
-    return true;
+  function syncPageVersion() {
+    if (new URL(location.href).searchParams.get('v') !== SPECIAL_BOARD_VERSION) {
+      history.replaceState(history.state, '', buildSpecialBoardUrlWithCurrentVersion());
+    }
   }
+
+  window.canRefreshBoardPreview = () => initialSyncDone && !localDirty && !saveInFlight
+    && !isImporting() && !document.querySelector('dialog[open], [contenteditable="true"]:focus');
 
   function redirectToLogin() {
     if (authRedirecting) return;
@@ -221,157 +260,6 @@
     renderSyncMeta();
     redirectToLogin();
     return false;
-  }
-
-  function ensureAppleStyle() {
-    if (document.getElementById('special-apple-style')) return;
-    const style = document.createElement('style');
-    style.id = 'special-apple-style';
-    style.textContent = `
-      :root {
-        --apple-bg: #f5f6f9;
-        --apple-card: rgba(255, 255, 255, 0.92);
-        --apple-line: rgba(15, 23, 42, 0.12);
-        --apple-text: #1d1d1f;
-        --apple-muted: #6e6e73;
-        --apple-accent: #0a84ff;
-      }
-      html, body {
-        background: radial-gradient(circle at top left, rgba(10,132,255,.10), transparent 24%), #f5f6f9 !important;
-        color: var(--apple-text) !important;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", sans-serif !important;
-      }
-      button, input, select, textarea {
-        border-radius: 12px !important;
-      }
-      button {
-        border: 1px solid var(--apple-line) !important;
-        background: rgba(255,255,255,.95) !important;
-        color: var(--apple-text) !important;
-        box-shadow: 0 6px 20px rgba(15, 23, 42, .06) !important;
-        transition: all .16s ease !important;
-      }
-      button:hover {
-        background: #fff !important;
-        transform: translateY(-1px);
-      }
-      input, select, textarea {
-        border: 1px solid var(--apple-line) !important;
-        background: rgba(255,255,255,.95) !important;
-        color: var(--apple-text) !important;
-      }
-      [class*="card"], [class*="panel"], [class*="modal"], [class*="sidebar"], [class*="toolbar"] {
-        border: 1px solid var(--apple-line) !important;
-        background: var(--apple-card) !important;
-        backdrop-filter: blur(16px);
-        -webkit-backdrop-filter: blur(16px);
-        box-shadow: 0 12px 32px rgba(15, 23, 42, .08) !important;
-      }
-      .sidebar {
-        background: #ffffff !important;
-        color: #0f172a !important;
-        border-right: 1px solid rgba(15, 23, 42, .10) !important;
-      }
-      .sidebar-header {
-        background: #ffffff !important;
-        border-bottom: 1px solid rgba(15, 23, 42, .10) !important;
-        color: #0f172a !important;
-      }
-      .sidebar-header * {
-        color: #0f172a !important;
-      }
-      .nav-scroll {
-        background: transparent !important;
-      }
-      .overview-btn {
-        background: #ffffff !important;
-        border: 1px solid rgba(15, 23, 42, .14) !important;
-        color: #1e293b !important;
-        box-shadow: 0 6px 14px rgba(15, 23, 42, .06) !important;
-      }
-      .overview-btn:hover {
-        background: #f8fbff !important;
-        color: #0f172a !important;
-      }
-      .overview-btn.active {
-        background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
-        border-color: rgba(37, 99, 235, .85) !important;
-        color: #ffffff !important;
-      }
-      .nav-label {
-        color: #475569 !important;
-      }
-      #deptNav .nav-item {
-        background: #ffffff !important;
-        border: 1px solid rgba(15, 23, 42, .14) !important;
-        color: #1e293b !important;
-      }
-      #deptNav .nav-item:hover {
-        background: #f8fbff !important;
-        color: #0f172a !important;
-      }
-      #deptNav .nav-item.active {
-        background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%) !important;
-        border-color: rgba(37, 99, 235, .85) !important;
-        color: #ffffff !important;
-      }
-      #deptNav .nav-item > span:first-child,
-      #deptNav .nav-item > span:first-child * {
-        color: inherit !important;
-      }
-      .org-chart li::before,
-      .org-chart li::after,
-      .org-chart ul::before,
-      .org-chart li:last-child::before,
-      .org-chart ul.vertical-stack li + li::after {
-        border-color: #60a5fa !important;
-      }
-      .oc-node {
-        color: #1e3a8a !important;
-      }
-      .special-sync-dock {
-        position: fixed;
-        right: 18px;
-        top: 8px;
-        z-index: 9999;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px;
-        border-radius: 14px;
-        border: 1px solid var(--apple-line);
-        background: rgba(255,255,255,.92);
-        box-shadow: 0 14px 32px rgba(15, 23, 42, .12);
-        backdrop-filter: blur(14px);
-      }
-      .special-sync-btn {
-        min-height: 36px;
-        padding: 0 14px;
-        border-radius: 10px !important;
-        border: 1px solid rgba(10,132,255,.32) !important;
-        color: #fff !important;
-        background: linear-gradient(135deg, #0a84ff 0%, #0066cc 100%) !important;
-        font-weight: 600;
-        box-shadow: 0 12px 24px rgba(0, 102, 204, .22) !important;
-      }
-      .special-sync-meta {
-        font-size: 12px;
-        color: var(--apple-muted);
-        white-space: nowrap;
-      }
-      @media (max-width: 900px) {
-        .special-sync-dock {
-          right: 10px;
-          left: 10px;
-          top: 6px;
-          justify-content: space-between;
-        }
-        .special-sync-meta {
-          font-size: 11px;
-        }
-      }
-    `;
-    document.head.appendChild(style);
   }
 
   function normalizeData(raw) {
@@ -474,11 +362,20 @@
     if (app.currentDept && Array.isArray(app.data.depts) && !app.data.depts.includes(app.currentDept)) {
       app.currentDept = app.data.depts[0] || null;
     }
-    if (!app.currentDept) app.currentDept = app.data.depts[0] || null;
+    if (!app.currentDept && app.currentViewType !== 'files') app.currentDept = app.data.depts[0] || null;
 
     if (typeof app.renderNav === 'function') app.renderNav();
     if (typeof app._setupNavDelegation === 'function') app._setupNavDelegation();
+    if (app.currentViewType === 'files' && isCurrentUserAdmin()) return;
 
+    if (isCurrentUserAdmin() && app.currentViewType === 'orgchart') {
+      app.showOrgChartView(app.captureStructureState());
+      return;
+    }
+    if (isCurrentUserAdmin() && app.currentViewType === 'planDashboard') {
+      app.renderPlanDashboardPage();
+      return;
+    }
     if (app.currentViewType === 'plan' && typeof app.renderPlanView === 'function') {
       app.renderPlanView();
       return;
@@ -612,7 +509,7 @@
     const boardData = unwrapRemoteBoardData(remote);
     if (!boardData) return false;
 
-    const normalized = normalizeData(boardData);
+    const normalized = normalizeData(presentBoard(boardData));
     suppressDirtyWatch = true;
     try {
       app.data.depts = normalized.depts;
@@ -620,11 +517,11 @@
       app.data.overviewNotes = normalized.notes;
       app.data.plans = normalized.plans;
       app.data.deptOrg = normalized.deptOrg;
-      app.data.deptStats = remote?.deptStats || remote?.data?.deptStats || normalized.deptStats || {};
+      app.data.deptStats = normalized.deptStats;
       loadedDeptNames.clear();
-      normalized.arch.forEach((item) => {
-        if (item && item.dept) loadedDeptNames.add(String(item.dept));
-      });
+      if (Array.isArray(boardData.arch) && Array.isArray(boardData.plans)) {
+        normalized.depts.forEach(name => loadedDeptNames.add(name));
+      }
       refreshView(app);
     } finally {
       suppressDirtyWatch = false;
@@ -691,6 +588,7 @@
     const noticeText = hadDirty ? `${reason}（本地草稿已自动备份）` : reason;
 
     if (changedDept) {
+      changedDept = displayName(changedDept);
       const userDept = getCurrentUserDept();
       if (!canViewAllDepts() && userDept && userDept !== changedDept) {
         return false;
@@ -926,12 +824,13 @@
 
   async function fetchDeptData(deptName, timeoutMs) {
     const result = await fetchJson(
-      `${REMOTE_DEPT_ENDPOINT}/${encodeURIComponent(deptName)}`,
+      `${REMOTE_DEPT_ENDPOINT}/${encodeURIComponent(storageKey(deptName))}`,
       { method: 'GET' },
       timeoutMs || 30000
     );
     if (result.ok && result.data) {
       deptRevisions[deptName] = Number(result.data.deptRevision || 0);
+      result.data = mapDepartmentNames(result.data, displayName);
     }
     return result;
   }
@@ -940,11 +839,29 @@
     if (bridgeReady || !app) return;
     bridgeReady = true;
 
-    ensureAppleStyle();
     ensureSaveDock(app);
     setupDirtyWatch(app);
 
     const originalSave = app.save.bind(app);
+
+    app.commitOrgNode = async function commitOrgNode(action, name, label) {
+      if (!initialSyncDone || !isCurrentUserAdmin()) throw new Error('当前账号或同步状态不能修改组织。');
+      if (saveInFlight) throw new Error('正在保存其他修改，请稍后重试。');
+      if (localDirty && !(await app.save({ manual: true }))) throw new Error('请先保存当前修改。');
+      saveInFlight = true;
+      try {
+        const result = await fetchJson('/api/special-board/org-node', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, key: storageKey(name), name: label, baseRevision: lastKnownRevision })
+        }, REMOTE_FULL_FETCH_TIMEOUT_MS);
+        if (!result.ok) throw new Error(result.data?.error || '组织修改未保存。');
+        app._inspectedOrg = action === 'rename' ? label : undefined;
+        applyRemoteSnapshot(app, result.data);
+        await persistLocal(app, originalSave);
+      } finally {
+        saveInFlight = false;
+      }
+    };
 
     window.__specialIsDeptLoaded = function isDeptLoaded(deptName) {
       return loadedDeptNames.has(String(deptName || ''));
@@ -973,7 +890,7 @@
 
     async function ensureAllDeptDataLoaded(timeoutMs = INITIAL_SYNC_FETCH_TIMEOUT_MS) {
       const depts = Array.isArray(app.data?.depts) ? app.data.depts : [];
-      const missing = depts.filter((deptName) => !loadedDeptNames.has(String(deptName)));
+      const missing = depts.filter(name => serverDepartments.has(storageKey(name)) && !loadedDeptNames.has(name));
       if (!missing.length) return true;
       setSyncStatus(`补齐 ${missing.length} 个部门数据...`);
       const results = await Promise.all(
@@ -1085,7 +1002,7 @@
     }
 
     async function postSnapshotToServer(data, baseRevision, timeoutMs = 20000) {
-      const reqPayload = await buildSnapshotRequest(data, baseRevision);
+      const reqPayload = await buildSnapshotRequest(mapDepartmentNames(data, storageKey), baseRevision);
       return fetchJson(
         REMOTE_ENDPOINT,
         {
@@ -1098,6 +1015,7 @@
     }
 
     async function postDeptToServer(deptName, deptData, baseDeptRevision, timeoutMs = 20000) {
+      deptData = mapDepartmentNames(deptData, storageKey);
       const body = {
         arch: deptData.arch || [],
         plans: deptData.plans || [],
@@ -1115,7 +1033,7 @@
         } catch (_) {}
       }
       return fetchJson(
-        `${REMOTE_DEPT_ENDPOINT}/${encodeURIComponent(deptName)}`,
+        `${REMOTE_DEPT_ENDPOINT}/${encodeURIComponent(storageKey(deptName))}`,
         { method: 'POST', headers: reqHeaders, body: reqBody },
         timeoutMs
       );
@@ -1146,8 +1064,7 @@
         await originalSave();
         setSyncStatus('同步中...');
         const saveTimeoutMs = Number(options.timeoutMs || 20000);
-        const allowConflictRetry = options.force || options.fromImport;
-        const maxConflictRetries = allowConflictRetry ? 4 : 1;
+
         let saveResult = null;
 
         const userDept = getCurrentUserDept();
@@ -1172,19 +1089,7 @@
           // Legacy branch retained for older runtime compatibility; current policy blocks non-admin saves above.
           const deptData = snapshotDept(app, saveDeptName);
           const baseDeptRev = deptRevisions[saveDeptName] != null ? deptRevisions[saveDeptName] : undefined;
-          let conflictCount = 0;
-          let currentBaseDeptRev = baseDeptRev;
-          while (conflictCount <= maxConflictRetries) {
-            saveResult = await postDeptToServer(saveDeptName, deptData, currentBaseDeptRev, saveTimeoutMs);
-            if (saveResult.status !== 409) break;
-            conflictCount += 1;
-            const newDeptRev = Number(saveResult.data?.currentDeptRevision);
-            if (!Number.isFinite(newDeptRev)) break;
-            currentBaseDeptRev = newDeptRev;
-            const newGlobalRev = Number(saveResult.data?.currentRevision);
-            if (Number.isFinite(newGlobalRev) && newGlobalRev > lastKnownRevision) lastKnownRevision = newGlobalRev;
-            if (conflictCount > maxConflictRetries) break;
-          }
+          saveResult = await postDeptToServer(saveDeptName, deptData, baseDeptRev, saveTimeoutMs);
 
           if (saveResult && saveResult.status === 409) {
             if (localDirty) backupUnsynced(app);
@@ -1195,9 +1100,7 @@
               }
             } catch (_) {}
             setSyncStatus('');
-            const msg = allowConflictRetry
-              ? '多人正在同时编辑，自动重试后仍冲突，请稍后再保存'
-              : '发现新版本，页面已刷新，请再次点击保存到服务器';
+            const msg = '发现新版本，页面已刷新，请再次点击保存到服务器';
             setLastSaveError(msg);
             if (!options.silentErrorToast) toast(msg, 'error');
             return false;
@@ -1221,16 +1124,7 @@
             await ensureAllDeptDataLoaded(saveTimeoutMs);
           }
           const dataToSave = snapshot(app);
-          let conflictCount = 0;
-          while (conflictCount <= maxConflictRetries) {
-            saveResult = await postSnapshotToServer(dataToSave, lastKnownRevision, saveTimeoutMs);
-            if (saveResult.status !== 409) break;
-            conflictCount += 1;
-            const currentRevision = Number(saveResult.data?.currentRevision);
-            if (!Number.isFinite(currentRevision) || currentRevision < 0) break;
-            lastKnownRevision = currentRevision;
-            if (conflictCount > maxConflictRetries) break;
-          }
+          saveResult = await postSnapshotToServer(dataToSave, lastKnownRevision, saveTimeoutMs);
 
           if (saveResult && saveResult.status === 409) {
             if (localDirty) backupUnsynced(app);
@@ -1252,9 +1146,7 @@
             setSyncStatus('');
             const msg = saveResult.data?.blockedEmptyOverwrite
               ? '已阻止空白数据覆盖服务器版本，页面已回滚到最新数据'
-              : allowConflictRetry
-                ? '多人正在同时编辑，自动重试后仍冲突，请稍后再保存'
-                : '发现新版本，页面已刷新，请再次点击保存到服务器';
+              : '发现新版本，页面已刷新，请再次点击保存到服务器';
             setLastSaveError(msg);
             if (!options.silentErrorToast) toast(msg, 'error');
             return false;
@@ -1331,11 +1223,15 @@
           updateBaseline(app);
           await persistLocal(app, originalSave);
         } else {
-          const applied = applyRemoteSnapshot(app, fullResult.data, '已加载服务器同步数据');
+          const applied = applyRemoteSnapshot(app, fullResult.data);
           if (applied) {
             await persistLocal(app, originalSave);
             const userDept = getCurrentUserDept();
-            if (!canViewAllDepts() && userDept && typeof app.selectDept === 'function') {
+            const entry = new URLSearchParams(location.search);
+            const requestedView = entry.get('view');
+            const requestedDept = entry.get('dept');
+            const opened = requestedView && window.boardLocation.openRequested(requestedView, requestedDept);
+            if (!opened && !canViewAllDepts() && userDept && typeof app.selectDept === 'function') {
               app.selectDept(userDept);
             }
           } else {
@@ -1404,7 +1300,7 @@
 
   async function startBridge() {
     await clearLegacyClientCachesForBoard();
-    if (enforceCurrentPageVersion()) return;
+    syncPageVersion();
     const sessionReady = await ensureSessionReady();
     if (!sessionReady) return;
     waitForApp();

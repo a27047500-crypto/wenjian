@@ -1,22 +1,25 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-font-surface="platform">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="./fonts/harmonyos/ui.css?v=9be8a52fe96883fc709b">
+  <link rel="stylesheet" href="./platform-display.css?v=a11810d2b595ca3f0849">
+  <script src="./platform-display.js?v=7718fe04325d616476fd"></script>
   <title>AI 助手</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --bg: #f0f2f5;
+      --bg: #eef3f8;
       --sidebar: #ffffff;
-      --chat-bg: #f7f8fa;
-      --user-bubble: #1c64f2;
+      --chat-bg: #f4f7fb;
+      --user-bubble: #327abd;
       --ai-bubble: #ffffff;
       --border: #e5e7eb;
-      --text: #111827;
-      --muted: #6b7280;
-      --primary: #1c64f2;
-      --primary-hover: #1a56db;
+      --text: #22324a;
+      --muted: #586a80;
+      --primary: #2f78bc;
+      --primary-hover: #20649f;
       --doc-bg: #eff6ff;
       --doc-border: #bfdbfe;
       --warn-bg: #fffbeb;
@@ -24,20 +27,20 @@
       --warn-text: #92400e;
       --radius: 12px;
     }
-    html, body { height: 100%; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+    html, body { height: 100%; font-family: var(--file-platform-font-prefix,) "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
 
     /* Layout */
-    #app { display: flex; flex-direction: column; height: 100vh; max-width: 860px; margin: 0 auto; background: var(--chat-bg); box-shadow: 0 0 24px rgba(0,0,0,0.08); }
+    #app { display: flex; flex-direction: column; height: var(--platform-full-height, 100vh); max-width: 860px; margin: 0 auto; background: var(--chat-bg); box-shadow: 0 0 24px rgba(0,0,0,0.08); }
 
     /* Header */
-    #header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #1e3a5f; color: white; flex-shrink: 0; }
+    #header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: #367fbd; color: white; flex-shrink: 0; }
     #header-title { font-size: 16px; font-weight: 700; flex: 1; }
     #header-title span { font-size: 13px; font-weight: 400; opacity: 0.7; margin-left: 6px; }
     .hbtn { border: 1px solid rgba(255,255,255,0.3); background: rgba(255,255,255,0.1); color: white; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; transition: background 0.15s; }
     .hbtn:hover { background: rgba(255,255,255,0.2); }
     .hbtn.active { background: rgba(255,220,80,0.3); border-color: rgba(255,220,80,0.6); }
     #modelSelect { background: rgba(255,255,255,0.1); color: white; border: 1px solid rgba(255,255,255,0.25); border-radius: 8px; padding: 5px 8px; font-size: 12px; cursor: pointer; }
-    #modelSelect option { background: #1e3a5f; color: white; }
+    #modelSelect option { background: #367fbd; color: white; }
 
     /* Doc context banner */
     #docBanner { display: none; padding: 8px 14px; background: var(--doc-bg); border-bottom: 1px solid var(--doc-border); font-size: 12px; color: #1e40af; flex-shrink: 0; }
@@ -124,10 +127,21 @@
     html.embedded #app {
       width: 100%;
       max-width: none;
-      height: 100vh;
+      height: var(--platform-full-height, 100vh);
       margin: 0;
       box-shadow: none;
       border-radius: 0;
+    }
+    #header { flex-wrap: wrap; gap: 6px 9px; }
+    #header-title { min-width: max-content; }
+    #header .hbtn, #header select { border-radius: 8px; }
+    #messages { scrollbar-color: #b4c6db transparent; }
+    :is(button, select, textarea):focus-visible { outline: 2px solid #347cb9; outline-offset: 2px; }
+    @media (max-width: 580px) {
+      #header { padding: 9px 11px; }
+      #header-title span { display: none; }
+      #header .hbtn { padding-inline: 7px; }
+      .msg-body { max-width: 85%; }
     }
   </style>
 </head>
@@ -135,7 +149,7 @@
 <div id="app">
   <!-- Header -->
   <div id="header">
-    <div id="header-title">🤖 AI 助手<span>由 DeepSeek 提供支持</span></div>
+    <div id="header-title">AI 助手<span>DeepSeek</span></div>
     <select id="modelSelect">
       <option value="deepseek-chat">deepseek-chat</option>
       <option value="deepseek-reasoner">deepseek-reasoner</option>

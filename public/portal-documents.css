@@ -1,0 +1,374 @@
+/* Document queues, their shared inspector, and the department directory. */
+.shell:is([data-portal-view="workspace"],[data-portal-view="tasks"],[data-portal-view="departments"]) .dashboard {
+  height: 100%;
+  grid-template-rows: minmax(0,1fr);
+}
+.shell:is([data-portal-view="workspace"],[data-portal-view="tasks"],[data-portal-view="departments"]) .dashboard > .main-panel {
+  align-self: stretch;
+  min-height: 0;
+}
+#documentsModule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--wb-split-card-gap);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+#documentsModule:has(#documentInspectorMount:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) var(--wb-file-detail-track);
+}
+#documentsModule[hidden], #documentsModule [hidden] { display: none !important; }
+#documentsModule .documents-main, #documentInspectorMount {
+  box-sizing: border-box;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wb-line);
+  border-radius: var(--ios-panel-radius);
+  background: var(--wb-surface);
+  color: var(--wb-ink);
+  font: var(--wb-type-body);
+}
+#documentsModule .documents-main { container: document-browser / inline-size; }
+.documents-pager {
+  display: flex; flex: none; justify-content: flex-end; align-items: center;
+  padding: 4px 12px; border-top: 1px solid var(--wb-line);
+}
+.documents-browser-head {
+  min-height: var(--module-toolbar-height, 44px);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--wb-line);
+}
+.documents-browser-head:has(#statusStrip[hidden]):has(.documents-toolbar[hidden]) { display: none; }
+#documentsModule #statusStrip {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 3px;
+  min-width: 0; min-height: 0; padding: 0; margin: 0; overflow-x: auto;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+#statusStrip .stat-card {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 0;
+  min-height: 32px;
+  height: auto;
+  gap: 7px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--wb-muted);
+  background: transparent;
+  box-shadow: none;
+}
+#statusStrip .stat-card:is(:hover,.active) {
+  background: var(--wb-blue-tint);
+  color: var(--wb-accent);
+  box-shadow: none;
+}
+#statusStrip .stat-card span { color: inherit; font: var(--wb-type-body); }
+#statusStrip .stat-card strong { color: inherit; font-size: var(--wb-heading); font-variant-numeric: tabular-nums; }
+#statusStrip .stat-card svg { width: 15px; height: 15px; color: inherit; }
+#documentsModule .documents-toolbar, #documentsModule .department-directory > header {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 5px 16px;
+  margin: 0;
+  min-height: var(--module-toolbar-height, 44px);
+  border: 0;
+  border-bottom: 1px solid var(--wb-line);
+  background: transparent;
+}
+#documentsModule h2 { margin: 0 6px 0 0; font: var(--wb-type-heading); color: var(--wb-ink); letter-spacing: normal; }
+.documents-toolbar .documents-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 130px;
+  width: clamp(136px, 18vw, 265px);
+  padding: 0 9px;
+  background: #f0f2f5;
+  color: var(--wb-muted);
+  border-radius: 8px;
+}
+#documentsModule .documents-search #searchInput {
+  display: block;
+  height: 30px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  font: var(--wb-type-body);
+  color: var(--wb-ink);
+  background: transparent;
+  box-shadow: none;
+}
+.documents-search:focus-within { outline: 2px solid var(--wb-blue-mid); }
+.documents-search svg { flex: 0 0 14px; width: 14px; height: 14px; }
+#documentsModule .documents-browser-head .documents-toolbar {
+  min-height: 0; flex: 1 1 auto; align-self: center; margin: 0; padding: 0;
+  display: flex; align-items: center; gap: 8px; border: 0;
+}
+.documents-browser-head:has(#statusStrip:not([hidden])) .documents-search { margin-inline-start: auto; }
+.documents-view-mode { display: inline-flex; }
+.documents-view-mode:empty { display: none; }
+.documents-filter-control { margin-inline-start: auto; }
+.documents-browser-head:has(#statusStrip:not([hidden])) .documents-filter-control { margin-inline-start: 0; }
+.documents-filter-toggle, #documentsModule .documents-back {
+  min-height: 30px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px;
+  border: 1px solid var(--wb-line); border-radius: 8px; background: var(--wb-surface);
+  color: var(--wb-ink); font: var(--wb-type-control); cursor: pointer;
+}
+#documentsFilterToggle:has(#documentsFilterCount:not([hidden])) { color: var(--wb-accent); background: var(--wb-blue-tint); }
+#documentsFilterMenu {
+  width: min(232px, calc(var(--platform-full-width,100vw) - 24px)); padding: 6px 10px;
+}
+#documentsFilterMenu label {
+  display: grid; grid-template-columns: 4em minmax(0,1fr); gap: 8px;
+  align-items: center; padding: 5px 0; border-bottom: 1px solid var(--wb-line);
+  font: var(--wb-type-control); color: var(--wb-muted);
+}
+#documentsFilterMenu label:has(select[hidden]) { display: none; }
+#documentsFilterMenu select {
+  width: 100%; height: 30px; min-width: 0; padding: 2px 6px;
+  border: 1px solid var(--wb-line); border-radius: 7px; background: var(--wb-surface); color: var(--wb-ink); font: var(--wb-type-body);
+}
+#documentsModule #documentsClearFilters { justify-content: center; color: var(--wb-accent); }
+#documentsClearFilters:disabled { opacity: .45; }
+#documentsModule .documents-back { color: var(--wb-accent); cursor: pointer; }
+#docList {
+  flex: 1 1 auto;
+  display: block;
+  min-width: 0;
+  overflow: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0 0 var(--ios-panel-radius) var(--ios-panel-radius);
+  scrollbar-color: #c4ceda transparent;
+}
+#docList .document-table {
+  /* 20261201: the action column holds a text button ("点击审核") plus the gear. */
+  --document-table-columns: minmax(220px, 2.6fr) repeat(6, minmax(92px, 1fr)) 128px;
+  width: 100%;
+  min-width: 990px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#docList .document-table-head, #docList .document-table > .doc-row {
+  display: grid;
+  grid-template-columns: var(--document-table-columns);
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 14px;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--wb-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+#docList .document-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 32px;
+  color: var(--wb-muted);
+  background: #f6f7f9;
+  font: var(--wb-type-control);
+}
+#docList .doc-row { min-height: 42px; font: var(--wb-type-body); }
+#docList .doc-row:is(:hover,.selected) { background: var(--wb-blue-tint); }
+#docList .doc-row:focus-visible { outline-color: var(--wb-accent); }
+#docList .doc-row > * { grid-area: auto; justify-self: stretch; margin: 0; }
+#docList .doc-row :is(.doc-row-icon,.badge) { color: var(--wb-accent); background: var(--wb-blue-tint); border: 0; border-radius: 8px; }
+#docList .doc-row .doc-row-icon { display: grid; width: 26px; height: 26px; place-items: center; }
+#docList .doc-row .doc-row-icon svg { color: inherit; }
+#docList .doc-file-cell { grid-template-columns: 26px minmax(0,1fr); gap: 7px; }
+#docList .doc-row-main { min-width: 0; display: flex; align-items: baseline; gap: 7px; }
+#docList .doc-title-button { max-width: 74%; color: var(--wb-accent); flex: 0 0 auto; font: var(--wb-type-body); }
+#docList .doc-file-meta { flex: 1 3 auto; overflow: hidden; text-overflow: ellipsis; color: var(--wb-muted); font: var(--wb-type-control); }
+#docList .doc-row > .doc-table-cell, #docList .doc-row > .doc-row-status {
+  display: block;
+  color: var(--wb-muted);
+  font: var(--wb-type-control);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+#docList .doc-row .badge { padding: 3px 8px; font: var(--wb-type-control); }
+#docList .doc-row .badge.gray { color: var(--wb-muted); background: #eef0f3; }
+#docList .doc-row .badge.orange { color: #8a5a0b; background: #fff4de; }
+#docList .doc-row .badge.green { color: var(--wb-success); background: var(--wb-success-tint); }
+#docList .doc-row .badge.red { color: #a13f42; background: #fbecee; }
+#docList .doc-row > .doc-row-actions { display: flex; grid-column: auto; justify-content: flex-end; align-items: center; gap: 6px; flex-wrap: nowrap; min-width: 0; }
+/* 20261201: list view shows the action as text (no icon), never wrapping. */
+#docList .doc-row-actions > .primary {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  padding: 0 10px; min-width: 0; height: 28px; min-height: 28px; white-space: nowrap;
+  border: 0; border-radius: 7px; color: var(--wb-accent); background: var(--wb-blue-tint);
+  font: var(--wb-type-control); font-weight: 500; text-decoration: none;
+}
+#docList .doc-row-actions > .primary > :is(svg, .portal-icon) { display: none; }
+#docList .doc-row-actions > .primary > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+#documentDetailDrawer .document-detail-tools > .primary {
+  padding: 4px 7px; min-height: 26px; height: auto; min-width: auto; border-radius: 7px; border: 0;
+  background: var(--wb-blue-tint); color: var(--wb-accent); font: var(--wb-type-control);
+}
+#documentsModule .documents-gear, #documentDetailDrawer .documents-gear {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; min-width: 30px;
+  padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--wb-muted); box-shadow: none; cursor: pointer;
+}
+#documentsModule .documents-gear:hover, #documentDetailDrawer .documents-gear:hover { color: var(--wb-accent); }
+.documents-gear svg { width: 17px; height: 17px; }
+.documents-menu[popover] {
+  position: fixed; inset: auto;
+  margin: 0; padding: 4px; width: 160px; max-height: 70vh; overflow: auto;
+  border: 1px solid var(--wb-line); border-radius: 12px; background: var(--wb-surface); color: var(--wb-ink);
+  box-shadow: 0 6px 20px rgba(25,43,68,.12);
+}
+.documents-menu:popover-open { display: grid; }
+:is(#documentsModule, #documentDetailDrawer, #workbenchCycleInspector) .documents-menu > :is(button,a) {
+  display: flex; align-items: center; justify-content: flex-start; gap: 8px; width: 100%; height: 30px; min-height: 30px;
+  padding: 4px 8px; text-align: start; background: transparent; color: inherit; border: 0; border-radius: 7px;
+  font: var(--wb-type-body); cursor: pointer;
+}
+:is(#documentsModule, #documentDetailDrawer, #workbenchCycleInspector) .documents-menu > :is(button,a):hover { color: var(--wb-accent); background: var(--wb-blue-tint); }
+.documents-menu > :is(button,a) svg { width: 15px; height: 15px; }
+.documents-menu > .danger { color: #a13f42 !important; }
+#docList .documents-grid { align-content: start; }
+#docList .document-tile { position: relative; display: block; padding: 0; }
+#docList .document-tile.selected { border-color: var(--wb-blue-mid); background: var(--wb-blue-tint); box-shadow: inset 0 0 0 1px var(--wb-blue-mid); }
+.document-tile-main {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; width: 100%; min-width: 0; min-height: 112px; padding: 8px;
+  background: transparent; border: 0; cursor: pointer; text-align: center; font: var(--wb-type-body); color: var(--wb-accent);
+}
+.document-tile-main .file-view-name, .document-tile-main .file-view-meta {
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center;
+}
+#docList .document-tile .doc-row-actions {
+  position: absolute; right: 4px; top: 3px; gap: 0;
+}
+#docList .document-tile .documents-gear {
+  min-width: 24px; width: 24px; height: 24px; min-height: 24px; background: transparent;
+}
+#docList .document-tile .documents-gear svg { width: 13px; height: 13px; }
+#documentInspectorMount {
+  position: relative; min-height: 0;
+  background: var(--wb-record-inspector-bg);
+  color: var(--wb-ink); overflow: auto;
+}
+#documentInspectorMount #documentDetailDrawer {
+  display: block; width: 100%; height: auto; max-height: none; border: 0; border-radius: inherit;
+  margin: 0; transform: none; background: transparent; box-shadow: none;
+  /* 20261201: keep the drawer at its content height so the mount scrolls;
+     a shrunken drawer with overflow:hidden cut off the history list. */
+  flex: 0 0 auto; overflow: visible;
+}
+#documentDetailDrawer .document-detail-body { padding: 0 16px 14px; }
+/* 20261202: content height only inside the inline inspector (the mount scrolls).
+   In the 文件属性与历史版本 window the drawer is fixed to the viewport, so the
+   body keeps the full height and scrolls itself. */
+#documentInspectorMount #documentDetailDrawer .document-detail-body { height: auto; }
+#documentDetailOverlay > #documentDetailDrawer .document-detail-body { height: 100%; overflow-y: auto; overscroll-behavior: contain; }
+#documentDetailDrawer .document-inspector-head {
+  min-height: var(--module-toolbar-height, 44px); box-sizing: border-box; display: flex; align-items: center; gap: 8px;
+  padding: 0 34px 0 16px; margin: 0 -16px; border-bottom: 1px solid var(--wb-line);
+}
+#documentDetailDrawer .document-inspector-head h4 {
+  min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0;
+}
+#documentDetailDrawer .document-inspector-head h4 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#documentDetailDrawer #closeDocumentDetailBtn { right: 6px; top: 9px; width: 28px; height: 28px; }
+#documentDetailDrawer .detail-file-section > h4 { font: var(--wb-type-heading); color: var(--wb-ink); overflow-wrap: anywhere; }
+#documentInspectorMount .detail-section { margin: 0 0 16px; padding: 0; background: transparent; border: 0; }
+#documentDetailDrawer .detail-timeline-item::before { background: var(--wb-blue-mid); }
+#documentDetailCycle .detail-timeline-item {
+  grid-template-columns: max-content minmax(5em,1fr) minmax(0,auto);
+  align-items: baseline; gap: 4px 10px;
+}
+#documentDetailCycle .detail-stage-actor { color: var(--wb-muted); text-align: right; overflow-wrap: anywhere; }
+#documentDetailCycle .detail-stage-note { grid-column: 2 / -1; margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+#documentDetailDrawer [data-related-document] {
+  border: 0; background: transparent; padding: 3px 0; font: inherit;
+  color: var(--wb-accent); cursor: pointer; text-align: right; overflow-wrap: anywhere;
+}
+#documentDetailDrawer .detail-revisions { flex-wrap: wrap; gap: 4px 10px; }
+#documentDetailDrawer .detail-grid {
+  display: grid; grid-template-columns: auto minmax(0,1fr); column-gap: 0; row-gap: 0; margin: 8px 0;
+}
+#documentDetailDrawer .detail-grid > * {
+  display: flex; align-items: center; grid-column: auto; min-height: 30px; padding: 4px 0; margin: 0;
+  border-bottom: 1px solid var(--wb-line); font: var(--wb-type-body); background: transparent;
+}
+#documentDetailDrawer .detail-grid dt { padding-right: 8px; color: var(--wb-muted); }
+#documentDetailDrawer .detail-grid dd { justify-content: flex-end; text-align: right; color: var(--wb-ink); overflow-wrap: anywhere; }
+#documentDetailDrawer .document-detail-tools { justify-content: flex-end; display: flex; gap: 5px; align-items: center; }
+#documentDetailDrawer .document-detail-close { color: var(--wb-muted); }
+#documentsModule .department-directory > header { justify-content: space-between; }
+.department-directory > header label { display: inline-flex; align-items: center; gap: 6px; color: var(--wb-muted); }
+.department-directory input { accent-color: var(--wb-accent); }
+.department-directory-scroll { overflow-x: auto; }
+.department-folder-tile { min-height: 100px; }
+.department-folder-tile .portal-icon { width: 36px; height: 32px; color: var(--wb-blue-mid); fill: var(--wb-blue-tint); stroke-width: 1.4; }
+.department-file-table {
+  width: 100%; min-width: 490px; table-layout: fixed; border-collapse: collapse;
+  color: var(--wb-ink); font: var(--wb-type-body); font-variant-numeric: tabular-nums;
+}
+.department-file-table :is(th,td) { height: 42px; padding: 4px 10px; border-bottom: 1px solid var(--wb-line); text-align: center; font-weight: 400; }
+.department-file-table thead th { height: 32px; background: var(--wb-bg); color: var(--wb-muted); font: var(--wb-type-control); }
+.department-file-table th:first-child { width: 34%; text-align: left; padding-left: 16px; }
+.department-file-table tbody tr { cursor: pointer; }
+.department-file-table tbody tr:hover { background: var(--wb-blue-tint); }
+.department-file-card {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 30px; padding: 0;
+  border: 0; background: transparent; cursor: pointer; color: var(--wb-accent); text-align: left; font: var(--wb-type-body);
+}
+.department-file-card svg { width: 16px; height: 16px; flex-shrink: 0; }
+.department-file-card span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.department-file-table .department-file-total { font-weight: var(--wb-weight-metric); }
+
+@container document-browser (max-width: 730px) {
+  .documents-browser-head { align-content: center; gap: 4px; padding-block: 6px; }
+  #documentsModule #statusStrip { width: 100%; }
+  #documentsModule .documents-browser-head .documents-toolbar { width: 100%; }
+  .documents-toolbar .documents-search { flex: 1 1 128px; margin-inline-start: 0; }
+}
+@media (max-width: 760px) {
+  #documentsModule:has(#documentInspectorMount:not([hidden])) { grid-template-columns: minmax(0,1fr); }
+  #documentsModule:has(#documentInspectorMount:not([hidden])) .documents-main { display: none; }
+  #documentsModule .documents-toolbar { padding: 10px; gap: 7px; }
+  #documentsModule .documents-search { flex: 1 1 128px; }
+  #documentsModule #statusStrip { padding: 0; }
+  #statusStrip .stat-card { padding: 4px 8px; }
+}
+
+/* The workbench drawer and its nested import form share the browser's modal stack. */
+:is(#documentDetailOverlay,#documentLedgerImportOverlay) {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: var(--wb-ink);
+  background: transparent;
+}
+:is(#documentDetailOverlay,#documentLedgerImportOverlay)[open] { display: flex; }
+:is(#documentDetailOverlay,#documentLedgerImportOverlay)::backdrop { background: rgba(31,35,40,.24); }

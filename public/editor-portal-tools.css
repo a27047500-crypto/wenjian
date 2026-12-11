@@ -1,15 +1,31 @@
 /* Only screen controls use the platform palette. Page content and print rules
    belong to the template and the pagination engine. */
 @media screen {
+  /* Screen chrome follows dcc-portal-theme.css and the file workbench cards. */
+  body.pagination-v32-ready {
+    --editor-tool-font: "HarmonyOS Sans Platform UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --editor-tool-ink: #22324a;
+    --editor-tool-muted: #56647a;
+    --editor-tool-line: #e6ecf3;
+    --editor-tool-canvas: #f4f7fb;
+    --editor-tool-surface: #fff;
+    --editor-tool-accent: #2f78c4;
+    --editor-tool-tint: #e5f1fd;
+    --editor-tool-hover: #f0f6fd;
+    --editor-tool-danger: #aa354c;
+    --editor-tool-danger-tint: #fde7ed;
+    --editor-tool-shadow: 0 8px 20px -12px rgb(34 70 120 / 22%), 0 1px 2px rgb(34 70 120 / 5%);
+  }
   body.pagination-v32-ready .office-ribbon {
-    --office-ui-blue: #2f78c4;
-    --office-ui-blue-soft: #e5f1fd;
-    --office-ui-border: #dce5ef;
-    --office-ui-hover: #ecf4fc;
-    --office-ui-text: #22324a;
-    --office-ui-muted: #576a80;
-    background: #eff4f9 !important;
-    border-bottom: 1px solid #dce5ef !important;
+    --office-ui-blue: var(--editor-tool-accent);
+    --office-ui-blue-soft: var(--editor-tool-tint);
+    --office-ui-border: var(--editor-tool-line);
+    --office-ui-hover: var(--editor-tool-hover);
+    --office-ui-text: var(--editor-tool-ink);
+    --office-ui-muted: var(--editor-tool-muted);
+    color: var(--editor-tool-ink);
+    background: var(--editor-tool-canvas) !important;
+    border-bottom: 1px solid var(--editor-tool-line) !important;
     box-shadow: 0 3px 12px rgb(34 50 74 / 7%) !important;
   }
   body.pagination-v32-ready .office-ribbon .office-commandbar {
@@ -23,26 +39,26 @@
     scrollbar-color: #b0c3d7 transparent;
   }
   body.pagination-v32-ready .office-ribbon .office-tool-group {
-    border: 1px solid #e0e8f1 !important;
+    border: 1px solid var(--editor-tool-line) !important;
     border-radius: 12px;
     background: white !important;
     padding-inline: 6px !important;
   }
-  body.pagination-v32-ready .office-ribbon .office-tool-group :is(button,select,label) { border-radius: 7px; }
+  body.pagination-v32-ready .office-ribbon .office-tool-group :is(button,select,label) { border-radius: 7px !important; }
   body.pagination-v32-ready .office-ribbon .office-file-group > .office-file-primary {
-    color: #23659e !important;
+    color: var(--editor-tool-accent) !important;
     border-color: transparent !important;
-    background: #e5f1fd !important;
+    background: var(--editor-tool-tint) !important;
   }
   body.pagination-v32-ready .office-ribbon .office-file-group > #save-server-btn-top {
     color: white !important;
-    background: #337dbd !important;
+    background: var(--editor-tool-accent) !important;
   }
   body.pagination-v32-ready .office-ribbon .office-file-group > .office-file-primary:hover:enabled {
     color: white !important;
     background: #266ba6 !important;
   }
-  body.pagination-v32-ready .office-ribbon :is(button,select,input):focus-visible { outline: 2px solid #337dbd !important; outline-offset: -2px; }
+  body.pagination-v32-ready .office-ribbon :is(button,select,input):focus-visible { outline: 2px solid var(--editor-tool-accent) !important; outline-offset: -2px; }
   body.pagination-v32-ready .office-ribbon .office-review-group { grid-auto-columns: max-content !important; }
   body.pagination-v32-ready .office-ribbon .office-review-row {
     width: auto;
@@ -62,5 +78,93 @@
     border-radius: 8px;
   }
   body.pagination-v32-ready .office-ribbon .office-scroll-control:hover:enabled { background: #dcebf8; }
-  body.pagination-v32-ready #comment-panel { border-color: #dce5ef; background: #f7f9fc; }
+  body.pagination-v32-ready #comment-panel { border-color: var(--editor-tool-line); background: #f7f9fc; }
+
+  /* The pagination engine and image tools also inject fonts and flat button
+     styles. Keep these overrides on controls, away from the editable canvas. */
+  body.pagination-v32-ready :is(.office-ribbon, .office-command-menu, .office-color-palette,
+      .office-numbering-palette, .office-batch-row-popover, .pagination-context-dock,
+      .pagination-editor-menu, #rt-toolbar, .editor-image-toolbar, .editor-image-preview-bar,
+      .rich-toolbar, .block-toolbar, .table-controls, .sipoc-action-bar) {
+    --office-ui-font: var(--editor-tool-font);
+    font-family: var(--editor-tool-font) !important;
+  }
+  body.pagination-v32-ready :is(.office-command-menu, .office-color-palette,
+      .office-numbering-palette, .office-batch-row-popover, .pagination-context-dock,
+      .pagination-editor-menu, #rt-toolbar.office-mini-toolbar, .editor-image-toolbar,
+      .rich-toolbar, .block-toolbar, .table-controls, .sipoc-action-bar) {
+    color: var(--editor-tool-ink) !important;
+    background-color: var(--editor-tool-surface) !important;
+    border-color: var(--editor-tool-line) !important;
+    border-radius: 12px !important;
+    box-shadow: var(--editor-tool-shadow) !important;
+  }
+  body.pagination-v32-ready .pagination-context-dock .pagination-context-head {
+    color: var(--editor-tool-ink);
+    background: var(--editor-tool-canvas);
+    border-color: var(--editor-tool-line);
+    border-radius: 11px 11px 0 0;
+  }
+  body.pagination-v32-ready .pagination-context-dock .pagination-context-section {
+    border-color: var(--editor-tool-line);
+  }
+  body.pagination-v32-ready :is(.pagination-context-kind, .office-context-meta, .office-popover-title) {
+    color: var(--editor-tool-accent);
+  }
+  body.pagination-v32-ready :is(.office-command-menu, .pagination-editor-menu, .office-batch-row-popover,
+      .pagination-context-dock, #rt-toolbar, .editor-image-toolbar, .editor-image-preview-bar,
+      .rich-toolbar, .block-toolbar, .table-controls, .sipoc-action-bar) :is(button, select, input) {
+    font-family: var(--editor-tool-font) !important;
+    border-radius: 7px !important;
+  }
+  body.pagination-v32-ready :is(.pagination-context-button, .pagination-context-close,
+      .pagination-editor-menu-row, .office-command-menu button, .office-mini-toolbar button, .editor-image-toolbar button) {
+    color: var(--editor-tool-ink);
+  }
+  body.pagination-v32-ready :is(.pagination-context-button, .pagination-context-close, .pagination-editor-menu-row,
+      .office-command-menu button, .office-mini-toolbar button, .editor-image-toolbar button):hover:enabled {
+    color: var(--editor-tool-accent);
+    background-color: var(--editor-tool-hover) !important;
+  }
+  body.pagination-v32-ready :is(.pagination-context-button.is-primary, .pagination-context-button.is-active,
+      .office-numbering-button.is-active, .office-command-menu button.is-active) {
+    color: var(--editor-tool-accent) !important;
+    background: var(--editor-tool-tint) !important;
+  }
+  body.pagination-v32-ready :is(.pagination-context-button.is-danger, .pagination-editor-menu-row.is-danger,
+      .editor-image-toolbar button.danger, [data-flowchart-control="delete"]) {
+    color: var(--editor-tool-danger) !important;
+  }
+  body.pagination-v32-ready :is(.pagination-context-button.is-danger, .pagination-editor-menu-row.is-danger,
+      .editor-image-toolbar button.danger, [data-flowchart-control="delete"]):hover {
+    color: var(--editor-tool-danger) !important;
+    background: var(--editor-tool-danger-tint) !important;
+  }
+  body.pagination-v32-ready .pagination-context-button > .office-ui-icon {
+    color: inherit;
+  }
+  body.pagination-v32-ready :is(.office-command-menu, .office-batch-row-popover, .pagination-context-dock,
+      .pagination-editor-menu, #rt-toolbar, .editor-image-toolbar, .editor-image-preview-bar)
+      :is(button, select, input):focus-visible {
+    outline: 2px solid var(--editor-tool-accent) !important;
+    outline-offset: -2px;
+  }
+  body.pagination-v32-ready #document-wrapper #transform-wrapper > .flowchart-runtime-control {
+    font-family: var(--editor-tool-font);
+    color: var(--editor-tool-accent);
+    border-color: #c6e0fa;
+    box-shadow: var(--editor-tool-shadow);
+  }
+  body.pagination-v32-ready .editor-image-preview-bar {
+    color: #fff;
+    background: var(--editor-tool-ink);
+  }
+  body.pagination-v32-ready .editor-image-preview-bar button {
+    color: #fff;
+    border-color: #566b85;
+    background-color: #34475f;
+  }
+  body.pagination-v32-ready .editor-image-preview-bar button:hover {
+    background-color: #445c78;
+  }
 }

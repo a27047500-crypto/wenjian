@@ -444,6 +444,7 @@ function checksumJson(value) {
 
 function xmlEscape(value) {
   return String(value == null ? "" : value)
+    .replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -1488,11 +1489,11 @@ function createDocxExportPackageFromTemplate(documentXml, ctx, options = {}) {
     "word/_rels/document.xml.rels",
     "docProps/core.xml",
     "docProps/app.xml",
+    ...images.map(image => `word/media/${image.name}`),
   ]);
   const files = [];
   for (const [name, data] of entries) {
     if (skip.has(name)) continue;
-    if (/^word\/media\/image\d+\./i.test(name)) continue;
     files.push({ name, data });
   }
   files.push(
@@ -1504,6 +1505,13 @@ function createDocxExportPackageFromTemplate(documentXml, ctx, options = {}) {
     ...images.map((image) => ({ name: `word/media/${image.name}`, data: image.data }))
   );
   return createStoredZip(files);
+}
+
+const { documentFromLayout, LayoutError } = require("./docx-page-layout");
+
+function createDocxBufferFromLayout(layout, options = {}) {
+  const { documentXml, images } = documentFromLayout(layout);
+  return packageDocxDocument(documentXml, { images }, options);
 }
 
 function createDocxBufferFromExportHtml(html, options = {}) {
@@ -1528,6 +1536,13 @@ ${ctx.parts.join("\n") || docxExportParagraph(title)}
 ${docxExportSectionPr(finalOrientation, false)}
 </w:body>
 </w:document>`;
+  return packageDocxDocument(documentXml, ctx, { title, creator, now });
+}
+
+function packageDocxDocument(documentXml, ctx, options) {
+  const title = String(options.title || options.fileName || "流程文件").slice(0, 160);
+  const creator = String(options.creator || "系统").slice(0, 80);
+  const now = options.now || new Date().toISOString();
   const contentTypeByExt = {
     png: "image/png",
     jpg: "image/jpeg",
@@ -9506,17 +9521,18 @@ async function handleApi(req, url, res) {
     try {
       const rawBuffer = await readBody(req);
       const payload = JSON.parse(rawBuffer.toString("utf8") || "{}");
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new LayoutError("导出请求格式无效");
+      }
       const html = String(payload.html || "");
-      if (!html.trim()) {
+      const measured = Object.hasOwn(payload, "layout");
+      if (!measured && !html.trim()) {
         sendJson(res, 400, { error: "导出内容为空" });
         return true;
       }
       const baseName = sanitizeDocxExportFileName(payload.fileName || payload.title || "流程文件");
-      const docxBuffer = createDocxBufferFromExportHtml(html, {
-        title: payload.title || baseName,
-        fileName: baseName,
-        creator: user.displayName || user.username || "系统",
-      });
+      const options = { title: payload.title || baseName, fileName: baseName, creator: user.displayName || user.username || "系统" };
+      const docxBuffer = measured ? createDocxBufferFromLayout(payload.layout, options) : createDocxBufferFromExportHtml(html, options);
       res.writeHead(200, {
         "Content-Type": MIME_TYPES[".docx"],
         "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(`${baseName}.docx`)}`,
@@ -9524,6 +9540,10 @@ async function handleApi(req, url, res) {
       });
       res.end(docxBuffer);
     } catch (err) {
+      if (err instanceof LayoutError || err instanceof SyntaxError || err.code === "BODY_TOO_LARGE") {
+        sendJson(res, err.code === "BODY_TOO_LARGE" ? 413 : 400, { error: err instanceof LayoutError ? err.message : "导出请求无效或过大" });
+        return true;
+      }
       console.error("export docx failed:", err);
       sendJson(res, 500, { error: "DOCX 导出失败" });
     }
@@ -10895,6 +10915,7 @@ function startServer() {
 if (require.main === module) startServer();
 
 module.exports = {
+  createDocxBufferFromLayout,
   parseDocxBlocks,
   parseDocxImport,
   parseDocxParagraphElement,

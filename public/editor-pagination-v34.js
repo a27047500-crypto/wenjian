@@ -9377,7 +9377,7 @@
         if (!preserveSelection) window.clearTableSelection?.();
         activeSipocStep = step;
         activeSipocCell =
-            target.closest?.(".sipoc-table td, .sipoc-table th") || activeSipocCell;
+            target.closest?.(".sipoc-table td, .sipoc-table th") || null;
         if (activeSipocCell) activeSipocCell.classList.add("cell-selected");
         activeContextBlock = null;
         activeTableWrapper = null;
@@ -10179,6 +10179,14 @@
         if (!activeSipocStep || !document.body.contains(activeSipocStep)) {
             hideContextDock();
             return;
+        }
+        if (command === "sipoc-delete-row") {
+            if (window.editorCanModifyDocument?.() === false) return;
+            if (!activeSipocStep.contains(activeSipocCell) || !activeSipocCell?.closest(".sipoc-table > tbody")) {
+                window.showToast?.("请先选中要删除的正文行");
+                return;
+            }
+            return runTableCommand("delete-row");
         }
         ensureSelectedSipocCell();
         const structural = { 'sipoc-row': 'row-after', 'sipoc-column-before': 'column-before',
@@ -12368,6 +12376,7 @@
                     <span class="pagination-context-label">SIPOC 表格</span>
                     <div class="pagination-context-grid">
                         <button type="button" class="pagination-context-button" data-context-command="sipoc-row">＋ 增加一行</button>
+                        <button type="button" class="pagination-context-button is-danger" data-context-command="sipoc-delete-row">删除当前行</button>
                         <button type="button" class="pagination-context-button" data-context-command="merge">合并选中</button>
                         <button type="button" class="pagination-context-button" data-context-command="split">拆分单元格</button>
                         <button type="button" class="pagination-context-button" data-context-command="sipoc-column-before">← 左侧插列</button>
@@ -12426,6 +12435,7 @@
             "matrix-after-text": "text-after",
             "matrix-after-rich": "rich-after",
             "sipoc-row": "rows",
+            "sipoc-delete-row": "eraser",
             "sipoc-column-before": "columns",
             "sipoc-column-after": "columns",
             "sipoc-delete-column": "eraser",
